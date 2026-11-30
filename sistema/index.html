@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-11-30-1600';</script>
+  <script>var URCYM_BUILD = '2026-11-30-1700';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -27467,7 +27467,11 @@ async function _vidCargarConsultas(el){
       +'<div style="margin-top:6px;">'+est+'</div>'
       +hilo
       +(pend?'<textarea class="vid-resp" placeholder="Escribí la respuesta… (le llega por mail y queda guardada en la HC)" style="width:100%;min-height:90px;margin-top:6px;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font:inherit;font-size:13px;box-sizing:border-box;"></textarea>'
-        +'<div style="display:flex;justify-content:flex-end;margin-top:6px;"><button type="button" class="vid-enviar" style="padding:8px 16px;border-radius:8px;border:none;background:#7B3FC4;color:#fff;font-weight:700;cursor:pointer;">Enviar respuesta</button></div>':'')
+        +'<div class="vid-adj-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;"></div>'
+        +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;">'
+        +'<div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="vid-btn vid-adj-mat" title="Elegir de la biblioteca de materiales">📚 Material</button>'
+        +'<button type="button" class="vid-btn vid-adj-arch" title="Adjuntar un PDF o una imagen de la compu">📎 Archivo</button><input type="file" class="vid-adj-input" accept="application/pdf,image/*" multiple style="display:none"></div>'
+        +'<button type="button" class="vid-enviar" style="padding:8px 16px;border-radius:8px;border:none;background:#7B3FC4;color:#fff;font-weight:700;cursor:pointer;">Enviar respuesta</button></div>':'')
       +'</div>';
   }).join('');
   _vidEngancharPedidos(el);
@@ -27479,12 +27483,40 @@ async function _vidCargarConsultas(el){
   el.querySelectorAll('.vid-borrar-con').forEach(function(b){b.onclick=function(){
     var p=rows.find(function(x){return x.id===b.dataset.pid;}); if(p) vidBorrarPedido(p, function(){ _vidCargarConsultas(el); });
   };});
+  // 📎 Material de la biblioteca y archivos de la compu para mandar con la respuesta
+  var pintarChips=function(card){
+    var box=card.querySelector('.vid-adj-chips'); if(!box) return;
+    var mats=card._mat||[], fs=card._files||[];
+    box.innerHTML=mats.map(function(m,i){return '<span style="display:inline-flex;align-items:center;gap:4px;background:#f0fdfa;border:1px solid #99f6e4;color:#0f766e;border-radius:999px;padding:3px 9px;font-size:12px;">📚 '+_vidEsc(m.nombre)+' <button type="button" data-qm="'+i+'" style="border:none;background:none;cursor:pointer;color:#0f766e;font-size:13px;">×</button></span>';}).join('')
+      +fs.map(function(f,i){return '<span style="display:inline-flex;align-items:center;gap:4px;background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:999px;padding:3px 9px;font-size:12px;">📎 '+_vidEsc(f.name)+' <button type="button" data-qf="'+i+'" style="border:none;background:none;cursor:pointer;color:#1d4ed8;font-size:13px;">×</button></span>';}).join('');
+    box.querySelectorAll('[data-qm]').forEach(function(x){x.onclick=function(){card._mat.splice(+x.dataset.qm,1);pintarChips(card);};});
+    box.querySelectorAll('[data-qf]').forEach(function(x){x.onclick=function(){card._files.splice(+x.dataset.qf,1);pintarChips(card);};});
+  };
+  el.querySelectorAll('.vid-adj-arch').forEach(function(b){b.onclick=function(){ b.parentNode.querySelector('.vid-adj-input').click(); };});
+  el.querySelectorAll('.vid-adj-input').forEach(function(inp){inp.onchange=function(){
+    var card=inp.closest('.vid-res'); card._files=card._files||[];
+    Array.prototype.forEach.call(inp.files||[],function(f){ if(f.size>10*1024*1024){ alert('"'+f.name+'" pesa más de 10 MB.'); return; } card._files.push(f); });
+    inp.value=''; pintarChips(card);
+  };});
+  el.querySelectorAll('.vid-adj-mat').forEach(function(b){b.onclick=async function(){
+    var card=b.closest('.vid-res'); card._mat=card._mat||[];
+    var lista=await _leerMateriales();
+    var m=_uiModal('📚 Material para mandar con la respuesta', _htmlListaMateriales(lista,true)
+      +'<div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;"><button type="button" class="vid-btn ui-admin">⚙️ Administrar materiales</button><button type="button" class="ui-ok" style="padding:8px 16px;border-radius:8px;border:none;background:#7B3FC4;color:#fff;font-weight:700;cursor:pointer;">Listo</button></div>');
+    m.box.querySelectorAll('.ui-mat').forEach(function(c){ if(card._mat.some(function(x){return x.id===c.value;})) c.checked=true; });
+    m.box.querySelector('.ui-ok').onclick=function(){
+      card._mat=Array.prototype.filter.call(m.box.querySelectorAll('.ui-mat'),function(c){return c.checked;}).map(function(c){ var x=lista.find(function(y){return y.id===c.value;}); return {id:c.value,nombre:x?x.nombre:c.value}; });
+      m.cerrar(); pintarChips(card);
+    };
+    m.box.querySelector('.ui-admin').onclick=function(){ m.cerrar(); if(typeof abrirMaterialesManager==='function') abrirMaterialesManager(); };
+  };});
   el.querySelectorAll('.vid-enviar').forEach(function(b){b.onclick=async function(){
     var card=b.closest('.vid-res'), ta=card.querySelector('.vid-resp'), txt=ta.value.trim();
-    if(txt.length<2){ta.focus();return;}
-    if(!confirm('¿Enviar la respuesta? Le llega por mail al paciente.'))return;
+    var mats=card._mat||[], fs=card._files||[], nAdj=mats.length+fs.length;
+    if(txt.length<2 && !nAdj){ta.focus();return;}
+    if(!confirm('¿Enviar la respuesta'+(nAdj?' con '+nAdj+' adjunto'+(nAdj>1?'s':''):'')+'? Le llega por mail al paciente.'))return;
     b.disabled=true;b.textContent='Enviando…';
-    try{ await _vidStaff({accion:'staff_responder',id:card.dataset.pid,texto:txt}); _vidToast('✓ Respuesta enviada'); _vidCargarConsultas(el); _vidActualizarBadge(); }
+    try{ await _vidStaff({accion:'staff_responder',id:card.dataset.pid,texto:txt,materiales:mats.map(function(x){return x.id;}).join(',')}, fs.map(function(f){return ['extra',f];})); _vidToast('✓ Respuesta enviada'+(nAdj?' con '+nAdj+' adjunto'+(nAdj>1?'s':''):'')); _vidCargarConsultas(el); _vidActualizarBadge(); }
     catch(e){ alert(e.message); b.disabled=false; b.textContent='Enviar respuesta'; }
   };});
 }
