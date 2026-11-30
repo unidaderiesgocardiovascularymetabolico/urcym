@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-11-30-1700';</script>
+  <script>var URCYM_BUILD = '2026-11-30-1715';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -14319,17 +14319,44 @@ function _modalEnviarMail(o) {
 // ── Planillas e informes del paciente que se pueden mandar por mail ──
 // Reutiliza las mismas funciones de "Imprimir informe": se captura el HTML que abrirían en la
 // ventana de impresión y se convierte a PDF (html2pdf, se carga solo cuando hace falta).
+// Droga y dosis del tratamiento de adiposidad: si el tratamiento no las tiene cargadas (se creó vacío, o la droga
+// se cargó solo en la medicación), se toman de la medicación activa del paciente y se guardan en el tratamiento.
+function _adipBaseDroga(f){
+  f = String(f || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const L = [[/semaglut|ozempic|wegovy|rybelsus|obetide|dutide/, 'semaglut'], [/tirzepat|mounjaro|zepbound/, 'tirzepat'], [/liraglut|saxenda|victoza/, 'liraglut'],
+    [/dulaglut|trulicity/, 'dulaglut'], [/orlistat|xenical/, 'orlistat'], [/naltrex|bupropi|contrave/, 'naltrex']];
+  for(let i = 0; i < L.length; i++) if(L[i][0].test(f)) return L[i][1];
+  return null;
+}
+async function _adipCompletarDroga(trat, dni){
+  if(!trat || trat.tipo_tratamiento === 'bariatrica' || (trat.droga && trat.dosis)) return trat;
+  try {
+    const r = await sb.from('medicacion').select('farmaco,dosis').eq('dni_paciente', dni).eq('activo', true);
+    const meds = (r.data || []).filter(function(m){ return _adipBaseDroga(m.farmaco); });
+    const m = trat.droga ? meds.find(function(x){ return _adipBaseDroga(x.farmaco) === _adipBaseDroga(trat.droga); }) : meds[0];
+    if(!m) return trat;
+    const cambios = {};
+    if(!trat.droga && m.farmaco){ trat.droga = m.farmaco; cambios.droga = m.farmaco; }
+    if(!trat.dosis && m.dosis){ trat.dosis = m.dosis; cambios.dosis = m.dosis; }
+    if(Object.keys(cambios).length && trat.id && !String(trat.id).startsWith('new_') && !window._readonlyMode)
+      sb.from('adiposidad_tratamientos').update(cambios).eq('id', trat.id).then(function(){}, function(){});
+  } catch(e) {}
+  return trat;
+}
 const _INFORMES_MAIL = [
   { k:'adip', nombre:'Adiposidad · cronograma e indicaciones', archivo:'Adiposidad', fn: async function(){
       const p = pacienteActual;
       let trat = (adipPacDni === p.dni && adipTratamientos.length) ? adipTratamientos[adipIdx >= 0 ? adipIdx : 0] : null;
       if(!trat) {
-        const r = await sb.from('adiposidad_tratamientos').select('*').eq('paciente_dni', p.dni).order('fecha_inicio', { ascending:false }).limit(1);
-        const x = r.data && r.data[0];
+        // el más reciente; si hay varios del mismo día, el que tiene la droga cargada
+        const r = await sb.from('adiposidad_tratamientos').select('*').eq('paciente_dni', p.dni).order('fecha_inicio', { ascending:false }).limit(10);
+        const filas = r.data || [];
+        const x = filas.filter(function(f){ return f.fecha_inicio === (filas[0] || {}).fecha_inicio; }).sort(function(a, b){ return (b.droga ? 1 : 0) - (a.droga ? 1 : 0); })[0];
         if(!x) throw new Error('no tiene un tratamiento de adiposidad cargado');
         trat = { id:x.id, fecha_inicio:x.fecha_inicio, fecha_control:x.fecha_control||'', tipo_tratamiento:x.tipo_tratamiento||'farmacologico', tipo_cirugia:x.tipo_cirugia||'',
           actividad_factor:x.actividad_factor||'sedentario', droga:x.droga||'', dosis:x.dosis||'', nota_informe:x.nota_informe||'' };
       }
+      await _adipCompletarDroga(trat, p.dni);
       return _adipGenerarHTMLInforme(trat, false, Object.assign({}, ADIP_OPTS_DEFAULT, { programa: adipProgramaSugerido(trat), fechas: trat.poner_fechas !== false }));
     } },
   { k:'lip', nombre:'Riesgo cardiovascular y lípidos', archivo:'Riesgo_cardiovascular', fn: function(){ return lipImprimirInforme({ general:true, antro:true, nutri:true, actividad:true }); } },
@@ -19613,6 +19640,7 @@ async function adipIniciar(dni) {
         chk_guia: true, chk_colocacion: r.tipo_tratamiento !== 'bariatrica', chk_control: true, chk_efectos: true, chk_alarma: true, chk_planif: _adipEsMujerPosible(),
         chk_anticoncepcion: false, anticoncepcion_texto: ''
       }));
+      for(const t of adipTratamientos){ if(t.tipo_tratamiento !== 'bariatrica' && (!t.droga || !t.dosis)) await _adipCompletarDroga(t, dni); }
     }
   } catch(e) { console.warn('Adiposidad: error cargando', e); }
   adipRenderPills();
