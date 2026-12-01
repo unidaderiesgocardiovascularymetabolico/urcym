@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-01-2100';</script>
+  <script>var URCYM_BUILD = '2026-12-01-2330';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -1848,7 +1848,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
           <button class="ag-btn-disp ag-solo-prof" id="ag-btn-disp">&#128197; Disponibilidad</button>
           <button class="ag-btn-inst ag-solo-prof" id="ag-btn-inst">&#127970; Institucional</button>
           <button class="ag-btn-tasks" id="ag-btn-tasks" title="Tareas de Delfina y de cada profesional">&#9989; Tareas</button>
-          <button id="ag-btn-video-online" class="ag-solo-prof" onclick="window.vidAbrirPanel&&vidAbrirPanel(window._vidHayConsultas?'con':'')" style="background:none;border:1px solid #7B3FC4;border-radius:6px;padding:5px 10px;font-size:12px;color:#7B3FC4;cursor:pointer;font-family:inherit;" title="Videoconsultas, recetas y consultas que piden los pacientes desde la web">🌐 Online <span class="vid-count" title="Consultas por responder" style="display:none;background:#f59e0b;color:#fff;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:700;margin-left:2px;">0</span><span class="vid-comp" title="Comprobantes sin revisar" style="display:none;background:#ede9fe;color:#5b21b6;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:700;margin-left:3px;"></span></button>
+          <button id="ag-btn-video-online" class="ag-solo-prof" onclick="window.vidAbrirPanel&&vidAbrirPanel(window._vidHayConsultas?'con':'')" style="background:none;border:1px solid #7B3FC4;border-radius:6px;padding:5px 10px;font-size:12px;color:#7B3FC4;cursor:pointer;font-family:inherit;" title="Videoconsultas, recetas y consultas que piden los pacientes desde la web">🌐 Online <span class="vid-count" title="Consultas por responder" style="display:none;background:#f59e0b;color:#fff;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:700;margin-left:2px;">0</span><span class="vid-dev" title="Devoluciones por hacer" style="display:none;background:#ea580c;color:#fff;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:700;margin-left:3px;cursor:pointer;"></span><span class="vid-comp" title="Comprobantes sin revisar" style="display:none;background:#ede9fe;color:#5b21b6;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:700;margin-left:3px;"></span></button>
           <button id="ag-btn-buscar" style="background:none;border:1px solid #185FA5;border-radius:6px;padding:5px 10px;font-size:12px;color:#185FA5;cursor:pointer;font-family:inherit;" title="Buscar turnos de un paciente">&#128269; Buscar paciente</button>
           <button id="ag-btn-aranceles" class="ag-solo-prof" style="background:none;border:1px solid #059669;border-radius:6px;padding:5px 10px;font-size:12px;color:#059669;cursor:pointer;font-family:inherit;" title="Configurar aranceles por consulta">💲 Aranceles</button>
           <button class="ag-solo-prof" onclick="agRecuperarLocalStorage()" style="background:none;border:1px solid #b45309;border-radius:6px;padding:5px 10px;font-size:12px;color:#b45309;cursor:pointer;font-family:inherit;" title="Si se perdieron turnos: fusiona el caché local con Supabase">🔁 Recuperar turnos</button>
@@ -27186,6 +27186,45 @@ async function _vidDetalle(id){
   if(!r){ alert('No se encontró la reserva.'); return; }
   _vidModal('Turno online · '+_vidEsc(r.paciente), _vidHtmlReserva(r,true), function(box){ _vidEngancharReservas(box); });
 }
+/* Turno cancelado: un resumen claro (qué pasó, qué había pagado, qué hay que hacer) en vez de la línea de pagos */
+function _vidDevolInfo(r){
+  var log=r.log||[];
+  var cl=log.filter(function(l){return String(l.msg||'').indexOf('CANCELÓ EL PACIENTE')===0;}).pop();
+  var pide=cl&&/DEVOLUCI/.test(cl.msg)?cl:null;
+  var hecha=log.filter(function(l){return l.tipo==='devolucion';}).pop()||null;
+  var monto=(r.sena_pagada_at?Number(r.sena_monto)||0:0)+(r.saldo_pagado_at?Number(r.saldo_monto)||0:0);
+  var cuenta=pide?(String(pide.msg).split(' a ').pop()||'').trim():'';
+  return {cl:cl,pide:pide,hecha:hecha,monto:monto,cuenta:cuenta,pendiente:!!(pide&&!hecha)};
+}
+function _vidResumenCancelada(r){
+  var d=_vidDevolInfo(r), fd=function(x){return new Date(x).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});};
+  var met=function(m){return m==='mercadopago'?'Mercado Pago':m==='comprobante'?'transferencia':m==='osde'?'OSDE':'';};
+  var fila=function(k,v){return '<div style="display:flex;gap:10px;padding:2px 0;"><span style="min-width:118px;color:#6b7280;">'+k+'</span><span style="flex:1;">'+v+'</span></div>';};
+  var cuando=d.cl?d.cl.at:r.cancelada_at;
+  var antes='';
+  if(cuando){ var hs=(new Date(r.fecha+'T'+(r.hora||'00:00')+':00-03:00')-new Date(cuando))/3600e3; antes=hs>=48?' · '+Math.floor(hs/24)+' días antes del turno':hs>0?' · '+Math.round(hs)+' h antes del turno':''; }
+  var pagos=[];
+  if(r.sena_pagada_at&&Number(r.sena_monto)) pagos.push('seña '+_vidPesos(r.sena_monto)+(met(r.sena_metodo)?' ('+met(r.sena_metodo)+')':'')+(r.sena_comprobante?' <button class="vid-btn" data-comp="'+_vidEsc(r.sena_comprobante)+'">📎 ver</button>':''));
+  if(r.saldo_pagado_at&&Number(r.saldo_monto)) pagos.push('saldo '+_vidPesos(r.saldo_monto)+(r.saldo_comprobante&&r.saldo_comprobante!==r.sena_comprobante?' <button class="vid-btn" data-comp="'+_vidEsc(r.saldo_comprobante)+'">📎 ver</button>':''));
+  var esOsde=r.sena_metodo==='osde'||(r.log||[]).some(function(l){return l.tipo==='osde_res';});
+  var h=fila('Cancelación', cuando?((d.cl?'La canceló <b>el paciente</b>':'Cancelada')+' el <b>'+fd(cuando)+'</b>'+antes):'—')
+    +fila('Había abonado', pagos.length?pagos.join(' + ')+(pagos.length>1?' = <b>'+_vidPesos(d.monto)+'</b>':''):(esOsde?'Nada (OSDE)':'Nada'));
+  var pie='';
+  if(d.pide&&d.hecha){
+    h+=fila('Devolución','<b style="color:#15803d;">✓ Hecha el '+new Date(d.hecha.at).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric'})+'</b> · '+_vidPesos(d.hecha.monto||d.monto)+' a <b>'+_vidEsc(d.cuenta)+'</b> <button class="vid-btn" data-comp="'+_vidEsc(d.hecha.path)+'">📎 comprobante</button> <span style="color:#6b7280;">· se le mandó por mail</span>');
+  } else if(d.pide){
+    h+=fila('Qué hacer','<b style="color:#c2410c;">⏳ Falta devolverle '+_vidPesos(d.monto)+'</b> a <b>'+_vidEsc(d.cuenta)+'</b>');
+    pie='<div style="margin-top:7px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span style="font-size:11.5px;color:#9a3412;">Transferí y adjuntá el comprobante: le llega por mail con el detalle del turno.</span>'
+      +'<button type="button" class="vid-btn vid-dev-btn" data-id="'+r.id+'" style="margin-left:auto;border-color:#fb923c;color:#c2410c;font-weight:700;">📎 Adjuntar comprobante de la devolución</button>'
+      +'<input type="file" class="vid-dev-in" accept="application/pdf,image/*" style="display:none"></div>';
+  } else if(d.cl&&/REPROGRAMAR/.test(d.cl.msg)){
+    h+=fila('Qué hacer','Pidió reprogramar: le quedan <b>'+_vidPesos(d.monto)+'</b> a cuenta del próximo turno');
+  } else {
+    h+=fila('Qué hacer','<span style="color:#6b7280;">Nada pendiente</span>');
+  }
+  var pend=d.pendiente, col=pend?['#fff7ed','#fed7aa']:(d.hecha?['#f0fdf4','#bbf7d0']:['#f9fafb','#e5e7eb']);
+  return '<div class="vid-canc-res" style="margin-top:7px;background:'+col[0]+';border:1px solid '+col[1]+';border-radius:8px;padding:8px 11px;font-size:12.5px;">'+h+pie+'</div>';
+}
 var _VID_EST={pendiente_pago:['⏳ Esperando pago','#b45309','#fef3c7'],confirmada:['✓ Confirmada','#15803d','#dcfce7'],cancelada:['Cancelada','#b91c1c','#fee2e2'],vencida:['Vencida','#6b7280','#f3f4f6']};
 function _vidHtmlReserva(r,detalle){
   var e=_VID_EST[r.estado]||[r.estado,'#374151','#f3f4f6'];
@@ -27198,29 +27237,18 @@ function _vidHtmlReserva(r,detalle){
     +'<span style="background:'+e[2]+';color:'+e[1]+';border-radius:999px;padding:2px 9px;font-weight:700;font-size:11px;">'+e[0]+'</span></div>'
     +'<div style="color:#6b7280;margin-top:3px;">'+_vidEsc(VID_PROFS[r.prof]||r.prof)+' · DNI '+_vidEsc(r.dni)+(r.paciente_nuevo?' · <b style="color:#7B3FC4">paciente nuevo</b>':'')+' · '+_vidEsc(r.email)+(r.telefono?' · '+_vidEsc(r.telefono):'')+'</div>'
     +(r.motivo?'<div style="margin-top:3px;">Motivo: '+_vidEsc(r.motivo)+'</div>':'')
-    +'<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">'
+    +(r.estado==='cancelada'?_vidResumenCancelada(r):'')
+    +(r.estado==='cancelada'?'':'<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">'
     +'<span>Seña '+_vidPesos(r.sena_monto)+' '+(r.sena_pagada_at?'<b style="color:#15803d">✓ '+met(r.sena_metodo)+'</b>':'<span style="color:#b45309">pendiente</span>')+'</span>'
     +(r.sena_comprobante?'<button class="vid-btn" data-comp="'+_vidEsc(r.sena_comprobante)+'">📎 ver</button>':'')
     +'<span style="margin-left:6px;">Saldo '+_vidPesos(r.saldo_monto)+' '+(r.saldo_pagado_at?(r.saldo_comprobante&&r.saldo_comprobante===r.sena_comprobante?'<b style="color:#15803d">✓ pagó todo junto</b>':'<b style="color:#15803d">✓ '+met(r.saldo_metodo)+'</b>'):'<span style="color:#6b7280" title="No hay nada que hacer: el paciente lo abona antes de la consulta">· a abonar por el paciente</span>')+'</span>'
     +(r.saldo_comprobante?'<button class="vid-btn" data-comp="'+_vidEsc(r.saldo_comprobante)+'">📎 ver</button>':'')
     +((r.sena_comprobante||r.saldo_comprobante)?'<label style="margin-left:auto;display:flex;align-items:center;gap:4px;cursor:pointer;'+(pend?'color:#b45309;font-weight:700;':'color:#6b7280;')+'"><input type="checkbox" class="vid-rev" '+(r.comprobante_revisado?'checked':'')+'> comprobantes revisados</label>':'')
-    +'</div>'
-    +(r.meet_link?'<div style="margin-top:5px;"><a href="'+_vidEsc(r.meet_link)+'" target="_blank" rel="noopener" style="color:#1d9e75;font-weight:700;">🎥 '+_vidEsc(r.meet_link)+'</a></div>':'')
-    +((r.sena_metodo==='osde'||(r.log||[]).some(function(l){return l.tipo==='osde_res';}))?(function(){ var ls=(r.log||[]).filter(function(l){return l.tipo==='osde'&&l.url;}), u=ls[ls.length-1];
+    +'</div>')
+    +(r.meet_link&&r.estado!=='cancelada'?'<div style="margin-top:5px;"><a href="'+_vidEsc(r.meet_link)+'" target="_blank" rel="noopener" style="color:#1d9e75;font-weight:700;">🎥 '+_vidEsc(r.meet_link)+'</a></div>':'')
+    +(r.estado!=='cancelada'&&(r.sena_metodo==='osde'||(r.log||[]).some(function(l){return l.tipo==='osde_res';}))?(function(){ var ls=(r.log||[]).filter(function(l){return l.tipo==='osde'&&l.url;}), u=ls[ls.length-1];
       return '<div style="margin-top:5px;color:#0369a1;font-weight:600;">🏥 Por OSDE (sin seña) · '+(u?'<a href="'+_vidEsc(u.url)+'" target="_blank" rel="noopener" style="color:#0369a1;">credencial</a> <span style="color:#6b7280;font-weight:400;">recibida '+new Date(u.at).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})+'</span>':'<span style="color:#b45309;">todavía no pegó el link de la credencial</span>')+'</div>'; })():'')
-    +(r.estado==='cancelada'?(function(){
-      // Canceló a tiempo y pidió devolución: adjuntar el comprobante de la transferencia (le llega por mail)
-      var pide=(r.log||[]).map(function(l){return String(l.msg||'');}).filter(function(m){return m.indexOf('CANCELÓ EL PACIENTE')===0&&/DEVOLUCI/.test(m);}).pop();
-      if(!pide) return '';
-      var hecha=(r.log||[]).filter(function(l){return l.tipo==='devolucion';}).pop();
-      var monto=(r.sena_pagada_at?Number(r.sena_monto)||0:0)+(r.saldo_pagado_at?Number(r.saldo_monto)||0:0), cuenta=(pide.split(' a ').pop()||'').trim();
-      if(hecha) return '<div style="margin-top:6px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:7px 10px;color:#166534;">💸 <b>Devolución hecha</b> · '+_vidPesos(hecha.monto||monto)+' · '+new Date(hecha.at).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+' <button class="vid-btn" data-comp="'+_vidEsc(hecha.path)+'">📎 comprobante</button></div>';
-      return '<div style="margin-top:6px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:7px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
-        +'<span style="color:#9a3412;">💸 <b>Devolver '+_vidPesos(monto)+'</b> a <b>'+_vidEsc(cuenta)+'</b></span>'
-        +'<button type="button" class="vid-btn vid-dev-btn" data-id="'+r.id+'" style="margin-left:auto;border-color:#fb923c;color:#c2410c;font-weight:700;">📎 Adjuntar comprobante de la devolución</button>'
-        +'<input type="file" class="vid-dev-in" accept="application/pdf,image/*" style="display:none"></div>';
-    })():'')
-    +((r.estado==='cancelada'||r.estado==='vencida')?'<div style="margin-top:6px;text-align:right;"><button type="button" class="vid-borrar-res" data-id="'+r.id+'" style="border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;">🗑 Borrar</button></div>':'');
+    +((r.estado==='cancelada'||r.estado==='vencida')&&!_vidDevolInfo(r).pendiente?'<div style="margin-top:6px;text-align:right;"><button type="button" class="vid-borrar-res" data-id="'+r.id+'" style="border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;">🗑 Borrar</button></div>':'');
   if(detalle && r.estado==='confirmada' && r.email){
     var _sp=r.saldo_monto>0&&!r.saldo_pagado_at, _pas=new Date(r.fecha+'T'+(r.hora||'00:00')+':00-03:00')<new Date();
     h+='<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button type="button" class="vid-reenv-res" data-id="'+r.id+'" data-que="'+(_sp?'saldo':'conf')+'" style="padding:6px 12px;border-radius:8px;border:1px solid #7B3FC4;background:#fff;color:#7B3FC4;font-weight:700;font-size:12px;cursor:pointer;">📨 Reenviar mail'+(_sp?(_pas?' · reclamar el saldo':' (falta el saldo)'):' (confirmación)')+'</button>'
@@ -27250,10 +27278,9 @@ function _vidEngancharReservas(box){
       if(!confirm('¿Registrar la devolución con "'+f.name+'"? Al paciente le llega un mail con el comprobante.')){ inp.value=''; return; }
       var t=b.textContent; b.disabled=true; b.textContent='Enviando…';
       try{ var j=await _vidStaff({accion:'staff_devolucion', id:b.dataset.id}, [['comprobante', f]]); _vidToast('✓ Devolución registrada'+(j&&j.mail?' · le llegó el mail al paciente':''));
-        var caja=b.parentNode, ok=document.createElement('div');
-        ok.style.cssText='margin-top:6px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:7px 10px;color:#166534;';
-        ok.innerHTML='💸 <b>Devolución hecha</b> · hoy <button class="vid-btn" data-comp="'+_vidEsc(j.path||'')+'">📎 comprobante</button>';
-        caja.replaceWith(ok); var vb=ok.querySelector('[data-comp]'); if(vb) vb.onclick=function(){ _vidVerComprobante(vb.getAttribute('data-comp')); }; }
+        var card=b.closest('.vid-res'), rr=null; try{ rr=await _vidReserva(b.dataset.id); }catch(_){}
+        if(card&&rr){ var tmp=document.createElement('div'); tmp.innerHTML=_vidHtmlReserva(rr, /dashed/.test(card.innerHTML)); var nuevo=tmp.firstElementChild; card.replaceWith(nuevo); _vidEngancharReservas(nuevo.parentNode||nuevo); }
+        _vidActualizarBadge(); if(window._avisoPendientes) window._avisoPendientes(); }
       catch(e){ alert(e.message); b.disabled=false; b.textContent=t; }
       inp.value='';
     };
@@ -27399,8 +27426,9 @@ async function _vidCargarLista(el){
   var rows=r.data||[];
   if(!rows.length){el.textContent='Todavía no hay reservas online.';return;}
   var sinRevisar=rows.filter(function(x){return (x.sena_comprobante||x.saldo_comprobante)&&!x.comprobante_revisado;}).length;
-  var canc=rows.filter(function(x){return x.estado==='cancelada'||x.estado==='vencida';});
-  el.innerHTML=(sinRevisar?'<div style="background:#fef3c7;color:#92400e;border-radius:8px;padding:6px 10px;margin-bottom:8px;font-weight:600;">📎 '+sinRevisar+' con comprobantes sin revisar</div>':'')
+  var canc=rows.filter(function(x){return (x.estado==='cancelada'||x.estado==='vencida')&&!_vidDevolInfo(x).pendiente;});   // las que esperan devolución no se borran
+  var nDevL=rows.filter(function(x){return x.estado==='cancelada'&&_vidDevolInfo(x).pendiente;}).length;
+  el.innerHTML=(nDevL?'<div style="background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;border-radius:8px;padding:6px 10px;margin-bottom:8px;font-weight:700;">💸 '+nDevL+(nDevL>1?' devoluciones':' devolución')+' por hacer: transferí y adjuntá el comprobante</div>':'')+(sinRevisar?'<div style="background:#fef3c7;color:#92400e;border-radius:8px;padding:6px 10px;margin-bottom:8px;font-weight:600;">📎 '+sinRevisar+' con comprobantes sin revisar</div>':'')
     +(canc.length?'<div style="text-align:right;margin-bottom:8px;"><button type="button" id="vid-bor-canc" style="border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:8px;padding:5px 12px;font-size:12.5px;font-weight:700;cursor:pointer;">🗑 Borrar todas las canceladas ('+canc.length+')</button></div>':'')
     +rows.map(function(x){return _vidHtmlReserva(x,false);}).join('');
   _vidEngancharReservas(el);
@@ -27831,6 +27859,10 @@ async function _vidActualizarBadge(){
     var _nt=document.querySelector('#nav-tab-online .on-n'); if(_nt){ _nt.textContent=nCon; _nt.style.display=nCon?'':'none'; }
     if(sc){sc.textContent='📎 '+nComp;sc.style.display=nComp?'inline-block':'none';sc.title='Ver cuáles';sc.style.cursor='pointer';
       sc.onclick=function(ev){ ev.stopPropagation(); _vidComprobantesSinRevisar(); };}
+    var sd=b.querySelector('.vid-dev'); if(sd){ var nDev=0; try{ nDev=(await _vidDevolPendientes()).length; }catch(_){}
+      sd.textContent='💸 '+nDev; sd.style.display=nDev?'inline-block':'none'; sd.title=nDev+' devolución'+(nDev>1?'es':'')+' por hacer';
+      sd.onclick=function(ev){ ev.stopPropagation(); _vidDevolucionesModal(); };
+      if(nDev) b.title+=' · '+nDev+' devolución'+(nDev>1?'es':'')+' por hacer'; }
   }catch(e){}
 }
 setTimeout(_vidActualizarBadge,4000);setInterval(_vidActualizarBadge,120000);
@@ -27857,7 +27889,9 @@ async function _avisoPendientes(){
     var r1 = await q1, r2 = await q2;
     var nRec = rec.length, nCon = _esSec ? 0 : con.length, nComp = _esSec ? 0 : (r1.count||0) + (r2.count||0);   // Secretaría: ni consultas ni comprobantes online (son de los profesionales)
     var proxVence = con.map(function(c){ return c.vence_at; }).filter(Boolean).sort()[0];
-    _pintarPendientes(nRec, nCon, nComp, proxVence);
+    var nDev = 0; try { nDev = (await _vidDevolPendientes()).length; } catch(_) {}
+    window._nDevPend = nDev;
+    _pintarPendientes(nRec, nCon, nComp, proxVence, nDev);
     var total = nRec + nCon;
     var clave = nRec + '/' + nCon;
     if(total > 0 && (_pendUlt === null || nRec > Number(_pendUlt.split('/')[0]) || nCon > Number(_pendUlt.split('/')[1]))) _llamadoPendientes(nRec, nCon);
@@ -27892,8 +27926,25 @@ async function _vidComprobantesSinRevisar(){
   });
 }
 window._vidComprobantesSinRevisar = _vidComprobantesSinRevisar;
+/* 💸 Devoluciones por hacer: canceló a tiempo, pidió devolución y todavía no se adjuntó el comprobante */
+async function _vidDevolPendientes(){
+  if(window._cu && window._cu.secretaria) return [];
+  var miProf = { barbara:'BG', omar:'OB', ana:'AS' }[window._su] || null;
+  var q = sb.from('video_reservas').select('*').eq('estado','cancelada').order('fecha',{ascending:true});
+  if(miProf) q = q.eq('prof', miProf);
+  q = _profScopeQ(q);
+  var r = await q; if(r.error) return [];
+  return (r.data||[]).filter(function(x){ return _vidDevolInfo(x).pendiente; });
+}
+async function _vidDevolucionesModal(){
+  var lst = await _vidDevolPendientes();
+  var html = lst.length ? lst.map(function(r){ return _vidHtmlReserva(r,false); }).join('') : '<div style="color:#15803d;">✓ No hay devoluciones pendientes.</div>';
+  _vidModal('💸 Devoluciones por hacer', '<div style="font-size:13.5px;">' + html + '</div>', function(box){ _vidEngancharReservas(box); });
+}
+window._vidDevolPendientes = _vidDevolPendientes; window._vidDevolucionesModal = _vidDevolucionesModal;
 function _irPendiente(que){
   if(que === 'comp'){ var mm0 = document.getElementById('pend-menu'); if(mm0) mm0.remove(); return _vidComprobantesSinRevisar(); }
+  if(que === 'dev'){ var mm1 = document.getElementById('pend-menu'); if(mm1) mm1.remove(); return _vidDevolucionesModal(); }
   var abrir = function(){
     if(que === 'rec' && window.rsAbrir) rsAbrir();
     else if(window.vidAbrirPanel) vidAbrirPanel(que === 'con' ? 'con' : '');
@@ -27902,7 +27953,8 @@ function _irPendiente(que){
   var mm = document.getElementById('pend-menu'); if(mm) mm.remove();
   Promise.resolve(typeof showPage === 'function' ? showPage('agenda') : null).then(function(){ setTimeout(abrir, 250); });
 }
-function _pintarPendientes(nRec, nCon, nComp, proxVence){
+function _pintarPendientes(nRec, nCon, nComp, proxVence, nDev){
+  nDev = nDev || 0;
   var esSecre = !!(window._cu && window._cu.secretaria);
   var pl = function(n, a, b){ return n + ' ' + (n === 1 ? a : b); };
   var chip = function(ico, txt, que, color, sub){
@@ -27914,6 +27966,7 @@ function _pintarPendientes(nRec, nCon, nComp, proxVence){
   var html = '';
   if(nRec) html += chip('💊', pl(nRec, 'receta por hacer', 'recetas por hacer'), 'rec', '#f59e0b');
   if(nCon && !esSecre) html += chip('💬', pl(nCon, 'consulta por responder', 'consultas por responder'), 'con', '#7B3FC4', hrs != null ? (hrs <= 0 ? '¡Vence ahora!' : 'La primera vence en ' + hrs + ' h') : '');
+  if(nDev) html += chip('💸', pl(nDev, 'devolución por hacer', 'devoluciones por hacer'), 'dev', '#ea580c', 'Adjuntá el comprobante de la transferencia');
   if(nComp) html += chip('📎', pl(nComp, 'comprobante sin revisar', 'comprobantes sin revisar'), 'comp', '#3089ca');
   window._pendChips = html;
   var cont = document.getElementById('dash-pendientes');
@@ -27921,7 +27974,7 @@ function _pintarPendientes(nRec, nCon, nComp, proxVence){
     ? '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:6px auto 18px;max-width:900px;">' + html + '</div>'
     : '<div style="text-align:center;color:#16a34a;font-size:13px;margin:0 0 14px;">✓ Sin ' + (esSecre ? 'recetas pendientes' : 'recetas ni consultas pendientes') + '</div>';
   // Pestaña Agenda y título del navegador
-  var total = nRec + (esSecre ? 0 : nCon);
+  var total = nRec + (esSecre ? 0 : nCon) + nDev;
   var todos = total + nComp;
   var nav = document.getElementById('nav-tab-pend');
   if(nav){
