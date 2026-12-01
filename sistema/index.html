@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-01-1430';</script>
+  <script>var URCYM_BUILD = '2026-12-01-2100';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -27208,6 +27208,18 @@ function _vidHtmlReserva(r,detalle){
     +(r.meet_link?'<div style="margin-top:5px;"><a href="'+_vidEsc(r.meet_link)+'" target="_blank" rel="noopener" style="color:#1d9e75;font-weight:700;">🎥 '+_vidEsc(r.meet_link)+'</a></div>':'')
     +((r.sena_metodo==='osde'||(r.log||[]).some(function(l){return l.tipo==='osde_res';}))?(function(){ var ls=(r.log||[]).filter(function(l){return l.tipo==='osde'&&l.url;}), u=ls[ls.length-1];
       return '<div style="margin-top:5px;color:#0369a1;font-weight:600;">🏥 Por OSDE (sin seña) · '+(u?'<a href="'+_vidEsc(u.url)+'" target="_blank" rel="noopener" style="color:#0369a1;">credencial</a> <span style="color:#6b7280;font-weight:400;">recibida '+new Date(u.at).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})+'</span>':'<span style="color:#b45309;">todavía no pegó el link de la credencial</span>')+'</div>'; })():'')
+    +(r.estado==='cancelada'?(function(){
+      // Canceló a tiempo y pidió devolución: adjuntar el comprobante de la transferencia (le llega por mail)
+      var pide=(r.log||[]).map(function(l){return String(l.msg||'');}).filter(function(m){return m.indexOf('CANCELÓ EL PACIENTE')===0&&/DEVOLUCI/.test(m);}).pop();
+      if(!pide) return '';
+      var hecha=(r.log||[]).filter(function(l){return l.tipo==='devolucion';}).pop();
+      var monto=(r.sena_pagada_at?Number(r.sena_monto)||0:0)+(r.saldo_pagado_at?Number(r.saldo_monto)||0:0), cuenta=(pide.split(' a ').pop()||'').trim();
+      if(hecha) return '<div style="margin-top:6px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:7px 10px;color:#166534;">💸 <b>Devolución hecha</b> · '+_vidPesos(hecha.monto||monto)+' · '+new Date(hecha.at).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+' <button class="vid-btn" data-comp="'+_vidEsc(hecha.path)+'">📎 comprobante</button></div>';
+      return '<div style="margin-top:6px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:7px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
+        +'<span style="color:#9a3412;">💸 <b>Devolver '+_vidPesos(monto)+'</b> a <b>'+_vidEsc(cuenta)+'</b></span>'
+        +'<button type="button" class="vid-btn vid-dev-btn" data-id="'+r.id+'" style="margin-left:auto;border-color:#fb923c;color:#c2410c;font-weight:700;">📎 Adjuntar comprobante de la devolución</button>'
+        +'<input type="file" class="vid-dev-in" accept="application/pdf,image/*" style="display:none"></div>';
+    })():'')
     +((r.estado==='cancelada'||r.estado==='vencida')?'<div style="margin-top:6px;text-align:right;"><button type="button" class="vid-borrar-res" data-id="'+r.id+'" style="border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;">🗑 Borrar</button></div>':'');
   if(detalle && r.estado==='confirmada' && r.email){
     var _sp=r.saldo_monto>0&&!r.saldo_pagado_at, _pas=new Date(r.fecha+'T'+(r.hora||'00:00')+':00-03:00')<new Date();
@@ -27229,6 +27241,23 @@ function _vidEngancharReservas(box){
     catch(e){ alert(e.message); b.disabled=false; b.textContent=t; }
   }; });
   box.querySelectorAll('[data-comp]').forEach(function(b){b.onclick=function(){_vidVerComprobante(b.getAttribute('data-comp'));};});
+  box.querySelectorAll('.vid-dev-btn').forEach(function(b){
+    var inp=b.parentNode.querySelector('.vid-dev-in');
+    b.onclick=function(){ inp.click(); };
+    inp.onchange=async function(){
+      var f=inp.files&&inp.files[0]; if(!f) return;
+      if(f.size>10*1024*1024){ alert('El archivo pesa más de 10 MB.'); inp.value=''; return; }
+      if(!confirm('¿Registrar la devolución con "'+f.name+'"? Al paciente le llega un mail con el comprobante.')){ inp.value=''; return; }
+      var t=b.textContent; b.disabled=true; b.textContent='Enviando…';
+      try{ var j=await _vidStaff({accion:'staff_devolucion', id:b.dataset.id}, [['comprobante', f]]); _vidToast('✓ Devolución registrada'+(j&&j.mail?' · le llegó el mail al paciente':''));
+        var caja=b.parentNode, ok=document.createElement('div');
+        ok.style.cssText='margin-top:6px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:7px 10px;color:#166534;';
+        ok.innerHTML='💸 <b>Devolución hecha</b> · hoy <button class="vid-btn" data-comp="'+_vidEsc(j.path||'')+'">📎 comprobante</button>';
+        caja.replaceWith(ok); var vb=ok.querySelector('[data-comp]'); if(vb) vb.onclick=function(){ _vidVerComprobante(vb.getAttribute('data-comp')); }; }
+      catch(e){ alert(e.message); b.disabled=false; b.textContent=t; }
+      inp.value='';
+    };
+  });
   box.querySelectorAll('.vid-borrar-res').forEach(function(b){b.onclick=async function(){
     if(!confirm('¿Borrar esta videoconsulta cancelada? No se puede deshacer.')) return;
     b.disabled=true;
@@ -44831,9 +44860,21 @@ window._verFotoGrande = function(src){
     t.addEventListener('focus', function(){ t._sel = true; try { t.select(); } catch(_){} });
     t.addEventListener('mouseup', function(e){ if(t._sel){ t._sel = false; e.preventDefault(); try { t.select(); } catch(_){} } });
     t.addEventListener('input', function(){ if(t._compacto || t._parcial) return; var v = /\d{4}\s*$/.test(t.value) ? fISO(t.value) : ''; t.classList.remove('mal'); if(v && v !== inp.value){ inp.value = v; inp.dispatchEvent(new Event('input', { bubbles:true })); inp.dispatchEvent(new Event('change', { bubbles:true })); } });
-    t.addEventListener('blur', function(){ var v = fISO(t.value); t.classList.toggle('mal', !!t.value.trim() && !v && !/^dd\/mm\/aaaa$/.test(t.value)); if(v){ t.value = fAR(v); if(v !== inp.value){ inp.value = v; inp.dispatchEvent(new Event('input', { bubbles:true })); if(t._compacto) inp.dispatchEvent(new Event('change', { bubbles:true })); } }
+    t.addEventListener('blur', function(){ var v = fISO(t.value), antes = inp.value; t.classList.toggle('mal', !!t.value.trim() && !v && !/^dd\/mm\/aaaa$/.test(t.value)); if(v){ t.value = fAR(v); if(v !== inp.value){ inp.value = v; inp.dispatchEvent(new Event('input', { bubbles:true })); if(t._compacto) inp.dispatchEvent(new Event('change', { bubbles:true })); } }
       else if(t._compacto && !t.value.trim() && inp.value){ inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles:true })); inp.dispatchEvent(new Event('change', { bubbles:true })); }
-      setTimeout(function(){ if(inp._pend && document.activeElement !== inp){ inp._pend = false; inp.dispatchEvent(new Event('change', { bubbles:true })); } }, 0); });
+      setTimeout(function(){ if(inp._pend && document.activeElement !== inp){ inp._pend = false; inp.dispatchEvent(new Event('change', { bubbles:true })); } }, 0);
+      // Algunos calendarios guardan la fecha al SALIR del campo (onblur, p. ej. la fecha de cada columna en Antropometría,
+      // Laboratorio y Estudios). Como ahora se escribe en la cajita, hay que avisarle también a ese campo.
+      var tabSale = t._tabSale; t._tabSale = false;
+      if(t._compacto && inp.value !== antes && typeof inp.onblur === 'function'){
+        var wrapId = inp.dataset && inp.dataset.wrap, nueva = inp.value;
+        try { inp.onblur.call(inp, new FocusEvent('blur')); } catch(_){}
+        // Tab desde la fecha de una columna: se sigue en la primera casilla de esa columna (la tabla se vuelve a dibujar)
+        if(tabSale && wrapId) setTimeout(function(){ var w = document.getElementById(wrapId); if(!w) return;
+          var h = Array.prototype.find.call(w.querySelectorAll('thead input[data-ci]'), function(x){ return x.value === nueva; });
+          var c = h && w.querySelector('tbody input[data-fi][data-ci="' + h.dataset.ci + '"]'); if(c){ c.focus(); try { c.select(); } catch(_){} } }, 30);
+      }
+    });
     inp.addEventListener('change', function(){ if(document.activeElement !== t) t.value = fAR(inp.value); });
     inp.addEventListener('input', function(){ if(document.activeElement !== t) t.value = fAR(inp.value); });
     mascara(t, inp);
@@ -44861,6 +44902,7 @@ window._verFotoGrande = function(src){
       var k = e.key;
       if(e.ctrlKey || e.metaKey || e.altKey) return;
       if(k === 'Tab' || k === 'Enter') cerrarAnio();
+      if(k === 'Tab' && !e.shiftKey && seg >= 2) t._tabSale = true;
       if(k === 'Tab'){
         if(!e.shiftKey && seg < 2){ e.preventDefault(); e.stopImmediatePropagation(); ir(seg + 1); }
         else if(e.shiftKey && seg > 0){ e.preventDefault(); e.stopImmediatePropagation(); ir(seg - 1); }
