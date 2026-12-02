@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-01-2330';</script>
+  <script>var URCYM_BUILD = '2026-12-02-0100';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -30354,6 +30354,7 @@ window.cargarProxConsultas = cargarProxConsultas;
     });
     try {
       var mesActual = finMesActual || hoyYM();
+      try { await finPArrastrar(mesActual); } catch(e){ console.warn('[Finanzas] arrastre', e); }
 
       // Todas las consultas son independientes entre sí: se lanzan en paralelo
       // en vez de esperarlas una por una (antes tardaba la suma de los 6 round-trips).
@@ -31042,25 +31043,44 @@ window.cargarProxConsultas = cargarProxConsultas;
       if(!items.length){
         elBody.innerHTML = '<div style="padding:24px;text-align:center;color:var(--text-soft);font-size:13px;">Sin gastos personales cargados para este mes — <button onclick="finAbrirPanelPersonal()" style="border:none;background:none;color:#7c5cbf;font-weight:600;cursor:pointer;font-family:var(--font-main);font-size:13px;">cargar ahora</button></div>';
       } else {
-        var rows = items.map(function(g){
+        var _esc = function(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); };
+        var orden = function(g){ var f = fijos.indexOf(g.categoria)!==-1; return f ? (g.pagado ? 1 : 0) : 2; };
+        var lista = items.slice().sort(function(a,b){ return orden(a) - orden(b); });
+        var pagados = items.filter(function(g){ return fijos.indexOf(g.categoria)!==-1 && g.pagado; });
+        var titulo = function(t, sub){ return '<div style="padding:9px 20px 5px;font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#7c5cbf;background:#fcfaff;border-bottom:1px solid rgba(124,92,191,.08);">'+t+(sub?' <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--text-soft);">· '+sub+'</span>':'')+'</div>'; };
+        var ultGrupo = -1, rows = '';
+        lista.forEach(function(g){
           var cat = g.categoria||'';
+          var gr = orden(g);
+          if(gr !== ultGrupo){
+            ultGrupo = gr;
+            rows += gr===0 ? titulo('⏳ Fijos por pagar', pendientesItems.length + ' · ' + fmt(totalPendiente))
+                  : gr===1 ? titulo('✓ Fijos pagados', pagados.length + ' · ' + fmt(pagados.reduce(function(a,x){return a+Number(x.monto||0);},0)))
+                  : titulo('Otros gastos del mes');
+          }
           var icon = PERS_ICONS[cat]||'📌';
-          var lbl = PERS_LBL[cat]||(cat.startsWith('custom_')?cat.replace('custom_','').replace(/_/g,' '):cat);
-          var nota = g.nota ? '<span style="font-size:11px;color:var(--text-soft);margin-left:6px;">' + g.nota + '</span>' : '';
-          var pagBadge = g.pagado ? '<span class="fin-pagado-badge">✓ pagado</span>' : '';
+          var lbl = PERS_LBL[cat]||finPNombreDe(cat);
+          var nota = g.nota ? '<span style="font-size:11px;color:var(--text-soft);margin-left:6px;">' + _esc(g.nota) + '</span>' : '';
           var esFijo = fijos.indexOf(cat)!==-1;
-          var borderColor = esFijo ? '#d4a017' : '#90a9c2';
-          var bgColor = esFijo ? '#fffdf5' : '#f5f8fb';
-          return '<div style="display:flex;align-items:center;gap:10px;padding:9px 20px;border-bottom:1px solid rgba(124,92,191,.08);border-left:3px solid '+borderColor+';background:'+bgColor+';">'
+          var borderColor = esFijo ? (g.pagado ? '#22c55e' : '#d4a017') : '#90a9c2';
+          var bgColor = esFijo ? (g.pagado ? '#f6fdf8' : '#fffdf5') : '#f5f8fb';
+          var pill = esFijo
+            ? (g.pagado
+                ? '<button type="button" onclick="finPMarcarPagado(\''+cat+'\',false,this)" title="Clic para marcarlo sin pagar" style="flex-shrink:0;border:1.5px solid #86efac;background:#dcfce7;color:#15803d;border-radius:999px;padding:4px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;">✓ Pagado</button>'
+                : '<button type="button" onclick="finPMarcarPagado(\''+cat+'\',true,this)" title="Clic para marcarlo pagado" style="flex-shrink:0;border:1.5px solid #fcd34d;background:#fff;color:#b45309;border-radius:999px;padding:4px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;">Marcar pagado</button>')
+            : '<span style="flex-shrink:0;width:118px;"></span>';
+          rows += '<div style="display:flex;align-items:center;gap:12px;padding:9px 20px;border-bottom:1px solid rgba(124,92,191,.08);border-left:3px solid '+borderColor+';background:'+bgColor+';">'
             +'<span style="font-size:16px;width:22px;text-align:center;flex-shrink:0;">'+icon+'</span>'
-            +'<span style="font-size:13px;font-weight:500;color:var(--text);flex:1;">'+lbl+nota+pagBadge+'</span>'
-            +'<span style="font-family:var(--font-display);font-size:14px;font-weight:700;color:#7c5cbf;">'+fmt(Number(g.monto||0))+'</span>'
+            +'<span style="font-size:13px;font-weight:500;color:var(--text);flex:1;min-width:0;'+(esFijo&&g.pagado?'color:#4b5563;':'')+'">'+_esc(lbl)+nota+'</span>'
+            +'<span style="font-family:var(--font-display);font-size:14px;font-weight:700;color:#7c5cbf;min-width:96px;text-align:right;">'+fmt(Number(g.monto||0))+'</span>'
+            + pill
             +'</div>';
-        }).join('');
+        });
         rows += '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:linear-gradient(135deg,#f5f0ff,#ede0ff);border-top:2px solid rgba(124,92,191,.2);">'
           +'<span style="font-size:12px;font-weight:700;color:#5b3fa0;text-transform:uppercase;letter-spacing:.06em;">Total gastos personales</span>'
           +'<span style="font-family:var(--font-display);font-size:17px;font-weight:700;color:#7c5cbf;">'+fmt(totalPersonal)+'</span>'
-          +'</div>';
+          +'</div>'
+          +'<div style="padding:8px 20px 10px;font-size:11px;color:var(--text-soft);">Los gastos fijos pasan solos al mes siguiente con el mismo monto y sin pagar. Para cambiar un monto o sumar algo: ✏️ Editar gastos personales.</div>';
         elBody.innerHTML = rows;
       }
     }
@@ -31083,7 +31103,7 @@ window.cargarProxConsultas = cargarProxConsultas;
     [['fin-section-consultorio','fin-consultorio-overlay'],['fin-section-personal','fin-personal-overlay']].forEach(function(x){
       var sec = document.getElementById(x[0]), ov = document.getElementById(x[1]); if(!sec || !ov) return;
       var bloq = ov.style.display !== 'none' && getComputedStyle(ov).display !== 'none';
-      if(sec.classList.contains('fin-bloq') !== bloq) sec.classList.toggle('fin-bloq', bloq);
+      if(sec.classList.contains('fin-bloq') !== bloq){ sec.classList.toggle('fin-bloq', bloq); sec.scrollTop = 0; }
     });
   }, 300);
 
@@ -31195,8 +31215,10 @@ window.cargarProxConsultas = cargarProxConsultas;
     if(!nombre) return;
     var cat='custom_'+nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'');
     FINP_CFG.ocultos = (FINP_CFG.ocultos || []).filter(function(x){ return x !== cat; });
-    if(!(FINP_CFG.custom || []).some(function(x){ return x.cat === cat; })){ (FINP_CFG.custom = FINP_CFG.custom || []).push({ cat:cat, nombre:nombre }); finPCfgGuardar(); }
+    if(!(FINP_CFG.custom || []).some(function(x){ return x.cat === cat; })){ (FINP_CFG.custom = FINP_CFG.custom || []).push({ cat:cat, nombre:nombre }); finPCfgGuardar();
+      var fj = finGetFijos().slice(); if(fj.indexOf(cat) < 0){ fj.push(cat); finSetFijos(fj); } }   // un rubro nuevo se repite todos los meses (se puede destildar en ⚙️ Configurar gastos fijos)
     var trYa = finPFilaCustom(cat, nombre);
+    if(trYa) finRenderizarCheckboxes();
     if(inp) inp.value='';
     if(trYa){ trYa.scrollIntoView({behavior:'smooth',block:'nearest'}); var mi = trYa.querySelector('.fin-p-monto'); if(mi) setTimeout(function(){ mi.focus(); }, 150); }
     return;
@@ -31217,9 +31239,11 @@ window.cargarProxConsultas = cargarProxConsultas;
   window.finCargarPersonalEnPanel = async function(mes) {
     var lbl=$id('fin-p-mes-label');
     // Primero renderizar checkboxes según config de fijos
+    await finPCfgCargar(); await finFijosCargar();
     finRenderizarCheckboxes();
-    await finPCfgCargar();
+    try { await finPArrastrar(mes); } catch(e){}
     var r = await sb.from('urcym_personal').select('*').eq('mes', mes);
+    window._finPCargadas = (r.data || []).map(function(x){ return x.categoria; });
     var rows = r.data||[];
     var origen = mes;
     if(!rows.length) {
@@ -31266,7 +31290,7 @@ window.cargarProxConsultas = cargarProxConsultas;
       var chkEl=document.querySelector('.fin-p-pagado[data-cat="'+cat+'"]');
       var pagado=chkEl?chkEl.checked:false;
       // guardamos todos los que tienen monto > 0, o que están marcados como pagados
-      if(m>0||pagado) registros.push({mes:mes,categoria:cat,nota:nota,monto:m,pagado:pagado});
+      if(m>0||pagado||(window._finPCargadas||[]).indexOf(cat)>=0) registros.push({mes:mes,categoria:cat,nota:nota,monto:m,pagado:pagado});
     });
     if(!registros.length){alert('Ingresá al menos un monto');return;}
     var btn=$id('fin-p-btn-save');
@@ -31303,16 +31327,66 @@ window.cargarProxConsultas = cargarProxConsultas;
   // Fijos por defecto
   var FIN_FIJOS_DEFAULT = ['internet_p','tarjeta_bar','tarjeta_omar','caja_medicos','luz_p','seguro_auto','cel_omar','cel_bar','expensas'];
 
+  function _finFijosKey(){ return 'urcym_gastos_fijos' + _finPSuf(); }
   function finGetFijos() {
+    if(Array.isArray(window._finFijos)) return window._finFijos;
+    var def = _esPropia() ? [] : FIN_FIJOS_DEFAULT;
     try {
-      var saved = localStorage.getItem('urcym_gastos_fijos');
-      return saved ? JSON.parse(saved) : FIN_FIJOS_DEFAULT;
-    } catch(e) { return FIN_FIJOS_DEFAULT; }
+      var saved = localStorage.getItem(_finFijosKey());
+      return saved ? JSON.parse(saved) : def;
+    } catch(e) { return def; }
   }
 
+  // Los fijos se guardan en la base: son los mismos en todas las compus
   function finSetFijos(lista) {
-    try { localStorage.setItem('urcym_gastos_fijos', JSON.stringify(lista)); } catch(e) {}
+    window._finFijos = lista; window._finArrHecho = {};
+    try { localStorage.setItem(_finFijosKey(), JSON.stringify(lista)); } catch(e) {}
+    try { sbUpsertAgendaConfig('fin_pers_fijos' + _finPSuf(), lista); } catch(e) {}
   }
+  async function finFijosCargar(){
+    try {
+      var f = await sbGetAgendaConfig('fin_pers_fijos' + _finPSuf());
+      if(Array.isArray(f)){ window._finFijos = f; try { localStorage.setItem(_finFijosKey(), JSON.stringify(f)); } catch(e){} }
+      else { var loc = finGetFijos(); window._finFijos = loc; sbUpsertAgendaConfig('fin_pers_fijos' + _finPSuf(), loc); }   // primera vez: sube lo que tenía esta compu
+      // Una sola vez: los rubros nuevos que ya había creado también pasan de un mes al otro
+      if(!FINP_CFG.custFijos){
+        var fj = finGetFijos().slice(), cambio = false;
+        (FINP_CFG.custom || []).forEach(function(c){ if(fj.indexOf(c.cat) < 0){ fj.push(c.cat); cambio = true; } });
+        FINP_CFG.custFijos = true; finPCfgGuardar();
+        if(cambio) finSetFijos(fj);
+      }
+    } catch(e){}
+  }
+
+  /* Cada mes arranca con los gastos fijos del mes anterior (mismo monto, sin pagar).
+     Solo el mes actual o los que vienen: los meses pasados no se tocan.
+     No se vuelve a traer lo que ya está este mes (aunque esté en $0) ni los rubros borrados. */
+  function _finMesPrev(mes){ var p = mes.split('-'), y = +p[0], m = +p[1] - 1; if(!m){ m = 12; y--; } return y + '-' + (m < 10 ? '0' : '') + m; }
+  async function finPArrastrar(mes){
+    if(!mes || mes < hoyYM()) return 0;
+    window._finArrHecho = window._finArrHecho || {};
+    if(window._finArrHecho[mes]) return 0;
+    await finPCfgCargar(); await finFijosCargar();
+    var fijos = finGetFijos(), ocultos = FINP_CFG.ocultos || [];
+    var rs = await Promise.all([ sb.from('urcym_personal').select('*').eq('mes', _finMesPrev(mes)), sb.from('urcym_personal').select('categoria').eq('mes', mes) ]);
+    if(rs[0].error || rs[1].error) return 0;
+    var ya = {}; (rs[1].data || []).forEach(function(r){ ya[r.categoria] = 1; });
+    var nuevos = (rs[0].data || []).filter(function(r){ return !ya[r.categoria] && fijos.indexOf(r.categoria) >= 0 && ocultos.indexOf(r.categoria) < 0 && Number(r.monto) > 0; })
+      .map(function(r){ return { mes:mes, categoria:r.categoria, monto:Number(r.monto), nota:'', pagado:false }; });
+    if(nuevos.length){ var w = await sb.from('urcym_personal').upsert(nuevos, { onConflict:'mes,categoria', ignoreDuplicates:true }); if(w.error){ console.warn('[Finanzas] arrastre', w.error); return 0; } }
+    window._finArrHecho[mes] = 1;
+    return nuevos.length;
+  }
+  window.finPArrastrar = finPArrastrar;
+
+  // Marcar pagado / sin pagar con un clic (se guarda en el momento)
+  window.finPMarcarPagado = async function(cat, val, el){
+    var mes = finMesActual || hoyYM();
+    if(el){ el.disabled = true; el.style.opacity = '.5'; }
+    var r = await sb.from('urcym_personal').update({ pagado: !!val }).eq('mes', mes).eq('categoria', cat);
+    if(r.error){ alert('No se pudo guardar: ' + r.error.message); if(el){ el.disabled = false; el.style.opacity = ''; } return; }
+    finCargar();
+  };
 
   // Renderiza checkboxes en las celdas .fin-p-pagado-cell según lista de fijos
   function finRenderizarCheckboxes() {
@@ -31340,6 +31414,11 @@ window.cargarProxConsultas = cargarProxConsultas;
     if(!tr) return;
     tr.classList.toggle('fila-pagada', chk.checked);
     finActualizarPendientesBar();
+    var cat = chk.getAttribute('data-cat'), mes = finMesActual || hoyYM();
+    var inp = document.querySelector('.fin-p-monto[data-cat="'+cat+'"]'), nt = document.querySelector('.fin-p-nota[data-cat="'+cat+'"]');
+    var monto = inp ? (parseFloat(inp.value)||0) : 0;
+    if(monto > 0 || chk.checked) sb.from('urcym_personal').upsert([{ mes:mes, categoria:cat, monto:monto, nota:nt ? nt.value.trim() : '', pagado:chk.checked }], { onConflict:'mes,categoria' })
+      .then(function(r){ if(r.error) alert('No se pudo guardar el pagado: ' + r.error.message); else { (window._finPCargadas = window._finPCargadas || []).push(cat); } });
   };
 
   // Calcula y muestra el banner de pendientes en el panel
@@ -31351,7 +31430,7 @@ window.cargarProxConsultas = cargarProxConsultas;
       var inp = document.querySelector('.fin-p-monto[data-cat="'+cat+'"]');
       var monto = inp ? (parseFloat(inp.value)||0) : 0;
       if(chk && !chk.checked && monto > 0) {
-        var lbl = FIN_PERS_NOMBRES[cat] || cat;
+        var lbl = FIN_PERS_NOMBRES[cat] || finPNombreDe(cat);
         pendientes.push({cat:cat, lbl:lbl, monto:monto});
       }
     });
@@ -31385,7 +31464,7 @@ window.cargarProxConsultas = cargarProxConsultas;
     if(!list) return;
     list.innerHTML = cats.map(function(cat){
       var activo = fijos.indexOf(cat)!==-1;
-      var nombre = FIN_PERS_NOMBRES[cat] || cat.replace('custom_','').replace(/_/g,' ');
+      var nombre = FIN_PERS_NOMBRES[cat] || finPNombreDe(cat);
       return '<div class="fin-fijos-item'+(activo?' activo':'')+'" data-cat="'+cat+'" onclick="finToggleFijoItem(this)">'
         +'<div class="fin-fijos-item-check">'+(activo?'✓':'')+'</div>'
         +'<span class="fin-fijos-item-nombre">'+nombre+'</span>'
@@ -47699,8 +47778,10 @@ body.es-secretaria #nav-borr,body.es-secretaria #borr-aviso,body.es-secretaria #
 .mdpa-mot-btns button:hover{border-color:var(--blue)}
 .mdpa-mot-btns button[data-mot=diagnostico].on{background:var(--blue-light);border-color:var(--blue);color:var(--blue)}
 .mdpa-mot-btns button[data-mot=control_tratamiento].on{background:#ecfdf5;border-color:#1D9E75;color:#1D9E75}
-#fin-section-consultorio.fin-bloq,#fin-section-personal.fin-bloq{height:190px;max-height:190px;overflow:hidden}
-#fin-section-consultorio.fin-bloq>#fin-consultorio-overlay,#fin-section-personal.fin-bloq>#fin-personal-overlay{justify-content:center!important;padding:0!important;min-height:0!important}
+#fin-section-consultorio.fin-bloq>*:not(#fin-consultorio-overlay),#fin-section-personal.fin-bloq>*:not(#fin-personal-overlay){display:none!important}
+#fin-section-consultorio.fin-bloq>#fin-consultorio-overlay,#fin-section-personal.fin-bloq>#fin-personal-overlay{position:relative!important;inset:auto!important;min-height:170px!important;padding:26px 16px!important;background:#fff!important;backdrop-filter:none!important;border:1.5px solid var(--border)!important;box-shadow:0 2px 10px rgba(0,0,0,.04)}
+#fin-section-personal.fin-bloq>#fin-personal-overlay{border-color:rgba(124,92,191,.25)!important}
+#fin-section-consultorio:not(.fin-bloq),#fin-section-personal:not(.fin-bloq){height:auto!important;max-height:none!important;overflow:visible!important}
 .fin-p-del{border:none;background:none;cursor:pointer;font-size:12px;opacity:0;margin-left:auto;padding:2px 6px;border-radius:6px;filter:grayscale(1);white-space:nowrap}
 #fin-p-tbody tr:hover .fin-p-del{opacity:.6}.fin-p-del:hover{opacity:1!important;background:#fee2e2;filter:none}
 .fin-p-del.conf{opacity:1!important;filter:none;background:#dc2626;color:#fff;font-weight:700;font-size:11px}
