@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-02-0130';</script>
+  <script>var URCYM_BUILD = '2026-12-02-0200';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -3316,7 +3316,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
         <div class="fin-panel-footer">
           <div class="fin-total-preview">
             Gasto del mes: <strong id="fin-p-total-val">$0</strong>
-            <span class="fin-total-count" id="fin-p-count">fijos pagados + variables</span>
+            <span class="fin-total-count" id="fin-p-count">fijos + variables</span>
           </div>
           <div class="fin-panel-btns">
             <button class="fin-btn-cancel" onclick="finCerrarModals()">Cerrar</button>
@@ -30486,7 +30486,7 @@ window.cargarProxConsultas = cargarProxConsultas;
       // Cachear para banner personal (usa tabla urcym_personal)
       // Gasto personal = fijos PAGADOS + variables (los fijos sin pagar todavía no salieron)
       var _fijosP = finGetFijos();
-      var _gastoP = function(lst){ return (lst||[]).reduce(function(a,g){ var f = _fijosP.indexOf(g.categoria) >= 0; return a + ((!f || g.pagado) ? Number(g.monto||0) : 0); }, 0); };
+      var _gastoP = function(lst){ return (lst||[]).reduce(function(a,g){ return a + Number(g.monto||0); }, 0); };   // gasto del mes = fijos + variables
       var totalPersonalMes = _gastoP(persList);
       if(finRangoPer && resultados[6] && resultados[6].data) totalPersonalMes = _gastoP(resultados[6].data);
       var _plTit=document.querySelector('.fin-plata-banner-title');
@@ -30948,8 +30948,8 @@ window.cargarProxConsultas = cargarProxConsultas;
     var elGas = $id('fin-pers-kpi-gastos');
     if(elGas) elGas.textContent = fmt(totalPersonal);
     var elGasSub = $id('fin-pers-kpi-gastos-sub');
-    if(elGasSub){ var _fj = finGetFijos(), _fp = 0, _va = 0; (persList||[]).forEach(function(g){ var m = Number(g.monto||0); if(_fj.indexOf(g.categoria) >= 0){ if(g.pagado) _fp += m; } else _va += m; });
-      elGasSub.textContent = 'fijos pagados ' + fmt(_fp) + ' + variables ' + fmt(_va); }
+    if(elGasSub){ var _fj = finGetFijos(), _fp = 0, _va = 0; (persList||[]).forEach(function(g){ var m = Number(g.monto||0); if(_fj.indexOf(g.categoria) >= 0) _fp += m; else _va += m; });
+      elGasSub.textContent = 'fijos ' + fmt(_fp) + ' + variables ' + fmt(_va); }
 
     // KPI: plata disponible
     var elDisp = $id('fin-pers-kpi-disp');
@@ -30975,9 +30975,9 @@ window.cargarProxConsultas = cargarProxConsultas;
       var PERS_LBL = {
         tarjeta_bar:'Tarjeta Bar',tarjeta_omar:'Tarjeta Omar',cel_omar:'Cel Omar',cel_bar:'Cel Bar',
         internet_p:'Internet',luz_p:'Luz',seguro_auto:'Seguro auto',contadora:'Contadora',
-        caja_medicos:'Caja de Médicos',supermercado:'Supermercado / Chinos',coto:'COTO',
-        polleria:'Pollería',pescaderia:'Pescadería',sal:'SAL',comida_perros:'Comida perros',
-        comida_p:'Comida / Delivery',regalos:'Regalos',vestimenta:'Vestimenta'
+        caja_medicos:'Caja de Médicos',supermercado:'Chinos / Kiosco',coto:'COTO',custom_nafta:'Nafta',
+        polleria:'Pollería',pescaderia:'Pescadería',sal:'SAL',comida_perros:'Comida perritos',
+        comida_p:'Delivery',regalos:'Regalos',vestimenta:'Vestimenta',extraordinarios:'Extraordinarios'
       };
       var items = (persList||[]).filter(function(g){return Number(g.monto||0)>0;});
       // Calcular pendientes (fijos con monto y sin pagar)
@@ -31145,7 +31145,7 @@ window.cargarProxConsultas = cargarProxConsultas;
 
   /* ── Panel de gastos personales: FIJOS (un monto por mes + pagado) y VARIABLES (se van sumando) ── */
   var FINP_ICONS = { tarjeta_bar:'💳',tarjeta_omar:'💳',cel_omar:'📱',cel_bar:'📱',internet_p:'🌐',luz_p:'💡',seguro_auto:'🚗',contadora:'📊',
-    caja_medicos:'🏥',expensas:'🏢',supermercado:'🛒',coto:'🛒',polleria:'🍗',pescaderia:'🐟',sal:'🧂',comida_perros:'🐶',comida_p:'🍽️',regalos:'🎁',vestimenta:'👕' };
+    caja_medicos:'🏥',expensas:'🏢',supermercado:'🏪',coto:'🛒',custom_nafta:'⛽',polleria:'🍗',pescaderia:'🐟',sal:'🧂',comida_perros:'🐶',comida_p:'🛵',regalos:'🎁',vestimenta:'👕',extraordinarios:'⚡',contadora:'📊',custom_patente:'🚗',custom_banco_impuestos:'🏦' };
   window.FINP_ICONS = FINP_ICONS;
   var FINP_ST = { mes:'', filas:{}, movs:{} };   // filas[cat] = {monto, nota, pagado}; movs[cat] = [{f, m}]
   function _fpEsc(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
@@ -31177,8 +31177,9 @@ window.cargarProxConsultas = cargarProxConsultas;
     var set = function(id, v){ var e = $id(id); if(e) e.innerHTML = v; };
     set('fin-p-sub-fijos', 'Pagado <b>'+_fpPesos(fp)+'</b>' + (fpend ? ' · falta pagar <b style="color:#b45309;">'+_fpPesos(fpend)+'</b> ('+fpendN+')' : (fp ? ' · <b style="color:#15803d;">todo pagado</b>' : '')));
     set('fin-p-sub-var', 'Total <b>'+_fpPesos(va)+'</b>');
-    set('fin-p-total-val', _fpPesos(fp + va)); set('fin-p-total-inline', _fpPesos(fp + va));
-    set('fin-p-count', 'fijos pagados '+_fpPesos(fp)+' + variables '+_fpPesos(va) + (fpend ? ' · falta pagar '+_fpPesos(fpend) : ''));
+    set('fin-p-total-val', _fpPesos(fp + fpend + va)); set('fin-p-total-inline', _fpPesos(fp + fpend + va));
+    set('fin-p-total-det', '(fijos '+_fpPesos(fp + fpend)+' + variables '+_fpPesos(va)+')');
+    set('fin-p-count', 'fijos '+_fpPesos(fp + fpend)+' + variables '+_fpPesos(va));
     finActualizarPendientesBar();
   };
   function finPRender(){
@@ -31186,8 +31187,9 @@ window.cargarProxConsultas = cargarProxConsultas;
     var fijos = finGetFijos(), rub = finPRubros();
     var lf = rub.filter(function(c){ return fijos.indexOf(c) >= 0; }), lvTodos = rub.filter(function(c){ return fijos.indexOf(c) < 0; });
     FINP_ST.ver = FINP_ST.ver || {};
-    var lv = lvTodos.filter(function(c){ var f = FINP_ST.filas[c]; return (f && Number(f.monto) > 0) || (FINP_ST.movs[c] || []).length || FINP_ST.ver[c]; });
-    var lvOtros = lvTodos.filter(function(c){ return lv.indexOf(c) < 0; });
+    var _ordV = ['supermercado','comida_p','coto','custom_nafta','sal','comida_perros'];
+    var lv = lvTodos.filter(function(c){ return c !== 'extraordinarios'; }).sort(function(a,b){ var ia = _ordV.indexOf(a), ib = _ordV.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
+    if(lvTodos.indexOf('extraordinarios') >= 0) lv.push('extraordinarios');   // siempre al final
     var nombre = function(c){ return FIN_PERS_NOMBRES[c] || finPNombreDe(c); };
     var icon = function(c){ return FINP_ICONS[c] || '📌'; };
     var acciones = function(c, aFijo){ return '<span class="fp-acc"><button type="button" title="'+(aFijo?'Pasar a fijos (una vez por mes)':'Pasar a variables (voy sumando)')+'" onclick="finPCambiarTipo(\''+c+'\')">⇄ '+(aFijo?'a fijos':'a variables')+'</button><button type="button" title="Borrar este rubro" onclick="finPBorrarDesdePanel(\''+c+'\',this)">🗑</button></span>'; };
@@ -31213,17 +31215,13 @@ window.cargarProxConsultas = cargarProxConsultas;
         + '<span class="fp-sumwrap"><input type="number" class="fp-in fin-p-sumar" data-cat="'+c+'" min="0" step="1" placeholder="+ $" onkeydown="if(event.key===\'Enter\'){event.preventDefault();finPSumar(\''+c+'\');}"><button type="button" class="fp-mas" onclick="finPSumar(\''+c+'\')">Sumar</button></span>'
         + '<span class="fp-movs">'+(chips||'<span style="color:#cbd5e1;">—</span>')+'</span>'
         + acciones(c, true) + '</div>'; }).join('');
-    if(!lv.length) h += '<div class="fp-vacio">Todavía no sumaste gastos variables este mes.</div>';
-    h += '<div class="fp-alta"><span class="fp-alta-lbl">＋ Sumar a otro rubro</span>'
-      + '<select id="fin-p-otro" class="fp-in" style="text-align:left;width:auto;min-width:190px;">' + lvOtros.map(function(c){ return '<option value="'+c+'">'+_fpEsc(nombre(c))+'</option>'; }).join('') + '<option value="__nuevo">✏️ Otro (rubro nuevo)…</option></select>'
-      + '<input type="number" id="fin-p-otro-m" class="fp-in" style="width:120px;" min="0" step="1" placeholder="$" onkeydown="if(event.key===\'Enter\'){event.preventDefault();finPSumarOtro();}">'
-      + '<button type="button" class="fp-mas" style="padding:7px 14px;" onclick="finPSumarOtro()">Sumar</button></div>';
+    if(!lv.length) h += '<div class="fp-vacio">Sin gastos variables. Agregá uno abajo.</div>';
     h += '</div>';
     h += '<div class="fp-alta" style="max-width:980px;border:1.5px dashed rgba(124,92,191,.3);border-radius:12px;margin:0 0 12px;"><span class="fp-alta-lbl" style="color:#7c5cbf;">＋ Nuevo rubro</span>'
       + '<input type="text" id="fin-p-new-cat" class="fp-in" style="text-align:left;width:200px;" placeholder="Ej: Farmacia, Nafta…" onkeydown="if(event.key===\'Enter\'){event.preventDefault();finPAgregarCategoria();}">'
       + '<select id="fin-p-new-tipo" class="fp-in" style="text-align:left;width:auto;"><option value="variable">Variable (voy sumando)</option><option value="fijo">Fijo (una vez por mes)</option></select>'
       + '<button type="button" class="fp-mas" style="padding:7px 14px;background:#7c5cbf;" onclick="finPAgregarCategoria()">Agregar</button></div>';
-    h += '<div class="fp-total"><span>Gasto del mes <small>(fijos pagados + variables)</small></span><b id="fin-p-total-inline">$0</b></div>';
+    h += '<div class="fp-total"><span>Gasto del mes <small id="fin-p-total-det">(fijos + variables)</small></span><b id="fin-p-total-inline">$0</b></div>';
     cont.innerHTML = h;
     finPTotales();
   }
@@ -31251,11 +31249,11 @@ window.cargarProxConsultas = cargarProxConsultas;
     Object.keys(FINP_ST.filas).forEach(function(c){ var f = FINP_ST.filas[c], m = Number(f.monto) || 0; if(!m) return;
       if((FINP_CFG.ocultos || []).indexOf(c) >= 0) return;
       if(fijos.indexOf(c) >= 0){ if(f.pagado) fp += m; else { pend += m; nPend++; } } else va += m; });
-    var g = fp + va, bal = window._finUltBalance || 0, disp = bal - g;
+    var g = fp + pend + va, bal = window._finUltBalance || 0, disp = bal - g;
     window._finUltPersonal = g;
     var set = function(id, t){ var e = $id(id); if(e) e.textContent = t; };
     set('fin-pers-kpi-gastos', _fpPesos(g));
-    set('fin-pers-kpi-gastos-sub', 'fijos pagados ' + _fpPesos(fp) + ' + variables ' + _fpPesos(va));
+    set('fin-pers-kpi-gastos-sub', 'fijos ' + _fpPesos(fp + pend) + ' + variables ' + _fpPesos(va));
     var ed = $id('fin-pers-kpi-disp'); if(ed){ ed.textContent = (disp < 0 ? '−' : '') + _fpPesos(Math.abs(disp)); ed.style.color = disp >= 0 ? '#86efac' : '#f87171'; }
     var kw = $id('fin-pers-kpi-pendiente-wrap'); if(kw) kw.style.display = nPend ? '' : 'none';
     set('fin-pers-kpi-pendiente', _fpPesos(pend)); set('fin-pers-kpi-pendiente-sub', nPend + (nPend === 1 ? ' fijo sin pagar' : ' fijos sin pagar'));
@@ -31395,10 +31393,9 @@ window.cargarProxConsultas = cargarProxConsultas;
     internet_p:'Internet', luz_p:'Luz', seguro_auto:'Seguro auto',
     contadora:'Contadora', caja_medicos:'Caja de Médicos',
     expensas:'Expensas',
-    supermercado:'Supermercado / Chinos', coto:'COTO',
-    polleria:'Pollería', pescaderia:'Pescadería', sal:'SAL',
-    comida_perros:'Comida perros', comida_p:'Comida / Delivery',
-    regalos:'Regalos', vestimenta:'Vestimenta'
+    supermercado:'Chinos / Kiosco', comida_p:'Delivery', coto:'COTO', custom_nafta:'Nafta', sal:'SAL', comida_perros:'Comida perritos',
+    polleria:'Pollería', pescaderia:'Pescadería',
+    regalos:'Regalos', vestimenta:'Vestimenta', extraordinarios:'Extraordinarios'
   };
 
   // Fijos por defecto
@@ -31425,10 +31422,21 @@ window.cargarProxConsultas = cargarProxConsultas;
       var f = await sbGetAgendaConfig('fin_pers_fijos' + _finPSuf());
       if(Array.isArray(f)){ window._finFijos = f; try { localStorage.setItem(_finFijosKey(), JSON.stringify(f)); } catch(e){} }
       else { var loc = finGetFijos(); window._finFijos = loc; sbUpsertAgendaConfig('fin_pers_fijos' + _finPSuf(), loc); }   // primera vez: sube lo que tenía esta compu
+      // Una sola vez: variables de todos los meses (arrancan en $0) y fuera los que no se usan
+      if(!FINP_CFG.varsV2){
+        FINP_CFG.custom = FINP_CFG.custom || []; FINP_CFG.ocultos = FINP_CFG.ocultos || [];
+        if(!FINP_CFG.custom.some(function(x){ return x.cat === 'custom_nafta'; })) FINP_CFG.custom.push({ cat:'custom_nafta', nombre:'Nafta' });
+        if(!FINP_CFG.custom.some(function(x){ return x.cat === 'extraordinarios'; })) FINP_CFG.custom.push({ cat:'extraordinarios', nombre:'Extraordinarios' });
+        ['polleria','pescaderia','regalos','vestimenta'].forEach(function(c){ if(FINP_CFG.ocultos.indexOf(c) < 0) FINP_CFG.ocultos.push(c); });
+        FINP_CFG.ocultos = FINP_CFG.ocultos.filter(function(c){ return ['custom_nafta','extraordinarios'].indexOf(c) < 0; });
+        FINP_CFG.varsV2 = true; finPCfgGuardar();
+        var fjV = finGetFijos().filter(function(c){ return ['custom_nafta','extraordinarios','supermercado','comida_p','coto','sal','comida_perros'].indexOf(c) < 0; });
+        if(fjV.length !== finGetFijos().length) finSetFijos(fjV);
+      }
       // Una sola vez: los rubros nuevos que ya había creado también pasan de un mes al otro
       if(!FINP_CFG.custFijos){
         var fj = finGetFijos().slice(), cambio = false;
-        (FINP_CFG.custom || []).forEach(function(c){ if(fj.indexOf(c.cat) < 0){ fj.push(c.cat); cambio = true; } });
+        (FINP_CFG.custom || []).forEach(function(c){ if(fj.indexOf(c.cat) < 0 && ['custom_nafta','extraordinarios'].indexOf(c.cat) < 0){ fj.push(c.cat); cambio = true; } });
         FINP_CFG.custFijos = true; finPCfgGuardar();
         if(cambio) finSetFijos(fj);
       }
