@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-02-0200';</script>
+  <script>var URCYM_BUILD = '2026-12-03-1640';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -32657,12 +32657,29 @@ window.cargarProxConsultas = cargarProxConsultas;
     box.innerHTML = h;
     var b = function(cls, txt, fn, title){ return '<button class="fin-btn-nuevo" style="padding:7px 12px;font-size:12.5px;'+cls+'" title="'+(title||'')+'" onclick="'+fn+'">'+txt+'</button>'; };
     if(est){
-      var cambio = Math.round(est.monto) !== Math.round(total);
-      acc.innerHTML = '<span style="font-size:12.5px;font-weight:700;color:'+(est.estado==='saldado'?'#15803d':'#b45309')+'">'
-        + (est.estado==='saldado' ? '✅ Saldado' : '➡️ Pasado al próximo cierre: '+ciQuienDebe(est.monto, profLabel, 'debe'))
-        + '</span><span style="font-size:11px;color:var(--text-soft)">'+(est.por?escHtmlCi(est.por)+' · ':'')+(est.at?new Date(est.at).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'')+'</span>'
-        + (cambio ? '<span style="font-size:11.5px;color:#b91c1c;font-weight:600">⚠️ El cierre cambió desde que se marcó ('+ciMoneda(est.monto)+' → '+ciMoneda(total)+'). Deshacé y volvé a marcarlo.</span>' : '')
-        + b('background:#64748b', '↶ Deshacer', "cierreLiqMarcar(null)");
+      // Lo que ya quedó resuelto: si hubo un ajuste (se saldó y después cambió algo), lo previo + la diferencia
+      var esperado = (est.ajuste && est.estado === 'pasado') ? Number(est.ajuste.previo) + Number(est.monto) : Number(est.monto);
+      var dif = Math.round(total - esperado), cambio = dif !== 0;
+      var fh = function(x){ return x ? new Date(x).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : ''; };
+      var txt = est.ajuste
+        ? '✅ Saldado '+ciMoneda(est.ajuste.previo)+' <span style="font-weight:500;color:var(--text-soft)">('+escHtmlCi(est.ajuste.por||'')+' · '+fh(est.ajuste.at)+')</span> · '
+          + (est.estado==='saldado' ? 'diferencia posterior '+ciMoneda(Math.abs(est.monto - est.ajuste.previo))+' también saldada' : '➡️ diferencia posterior pasada al próximo cierre: '+ciQuienDebe(est.monto, profLabel, 'debe'))
+        : (est.estado==='saldado' ? '✅ Saldado' : '➡️ Pasado al próximo cierre: '+ciQuienDebe(est.monto, profLabel, 'debe'));
+      acc.innerHTML = '<span style="font-size:12.5px;font-weight:700;color:'+(est.estado==='saldado'?'#15803d':'#b45309')+'">' + txt
+        + '</span><span style="font-size:11px;color:var(--text-soft)">'+(est.por?escHtmlCi(est.por)+' · ':'')+fh(est.at)+'</span>';
+      if(cambio && est.estado === 'saldado'){
+        // Se saldó y después se cargó algo más (p. ej. el resto de un pago): se resuelve SOLO la diferencia
+        acc.innerHTML += '<div style="flex-basis:100%;margin-top:6px;padding:8px 11px;background:#fff7ed;border:1px solid #fed7aa;border-radius:9px;font-size:12.5px;color:#9a3412;">'
+          + '⚠️ <b>Después de saldarlo cambió el cierre</b> ('+ciMoneda(esperado)+' → '+ciMoneda(total)+'). Falta resolver la diferencia: <b>'+ciQuienDebe(dif, profLabel, 'debe')+'</b>.'
+          + '<div style="margin-top:7px;display:flex;gap:8px;flex-wrap:wrap;">'
+          + b('background:#15803d', '✅ Diferencia saldada hoy', "cierreLiqAjuste('saldado')", 'Se pagó la diferencia')
+          + b('background:#d97706', '➡️ Pasar la diferencia al próximo cierre', "cierreLiqAjuste('pasado')", 'Se suma sola al próximo cierre de este profesional')
+          + '</div></div>';
+        ciPintarArrastre._ctx = { fecha:fecha, prof:prof, total:total, dia:diaSettle, dif:dif, esperado:esperado };
+      } else if(cambio){
+        acc.innerHTML += '<span style="font-size:11.5px;color:#b91c1c;font-weight:600">⚠️ El cierre cambió desde que se marcó ('+ciMoneda(esperado)+' → '+ciMoneda(total)+'). Deshacé y volvé a marcarlo.</span>';
+      }
+      acc.innerHTML += b('background:#64748b', '↶ Deshacer', "cierreLiqMarcar(null)");
       return;
     }
     if(!Math.round(total)){ acc.innerHTML = ''; return; }
@@ -32689,6 +32706,25 @@ window.cargarProxConsultas = cargarProxConsultas;
         if(!confirm('¿Deshacer cómo se cerró la diferencia de este día?')) return;
         delete obj[k];
       }
+      var ok = await sbUpsertAgendaConfig('cierre_liq_estado', obj);
+      if(!ok){ alert('No se pudo guardar. Probá de nuevo.'); return; }
+    } catch(e){ alert('No se pudo guardar: '+(e.message||e)); return; }
+    cierreCargarDia();
+  };
+
+  // Ajuste de un cierre ya saldado: solo la diferencia nueva (lo saldado antes queda registrado en "ajuste")
+  window.cierreLiqAjuste = async function(estado){
+    if(ciBloqueadoPorLectura()) return;
+    var fecha = ($c('cierre-fecha')||{}).value || ciHoy(), prof = ($c('cierre-prof')||{}).value || 'BG', k = prof+'|'+fecha;
+    var ctx = ciPintarArrastre._ctx || {};
+    if(ctx.fecha !== fecha || ctx.prof !== prof || !ctx.dif){ alert('Actualizá el cierre y probá de nuevo.'); return; }
+    try {
+      var obj = await ciLeerLiqEstado(), est = obj[k];
+      if(!est || est.estado !== 'saldado'){ cierreCargarDia(); return; }
+      var previo = est.ajuste ? Number(est.monto) : Number(est.monto);   // lo que ya se pagó hasta ahora
+      var quien = (window._cu && (window._cu.titulo||window._cu.name)) || window._su || '';
+      obj[k] = { estado:estado, monto: estado === 'pasado' ? Math.round(ctx.total - previo) : Math.round(ctx.total), dia:Math.round(ctx.dia||0), por:quien, at:new Date().toISOString(),
+        ajuste:{ previo:Math.round(previo), por:est.ajuste ? est.ajuste.por : est.por, at:est.ajuste ? est.ajuste.at : est.at } };
       var ok = await sbUpsertAgendaConfig('cierre_liq_estado', obj);
       if(!ok){ alert('No se pudo guardar. Probá de nuevo.'); return; }
     } catch(e){ alert('No se pudo guardar: '+(e.message||e)); return; }
