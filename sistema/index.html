@@ -3784,6 +3784,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
               </select>
               <button class="btn btn-teal" onclick="generarPDFIndicacionesEvol()" style="width:auto;margin:0;padding:7px 16px;font-size:12px">⬇ PDF</button>
               <button class="btn" onclick="enviarMailIndicacionesEvol()" title="Indicaciones en PDF, planillas, dietas o guías: elegís todo en la misma ventana" style="width:auto;margin:0;padding:7px 16px;font-size:12px;background:var(--gray);border:1.5px solid var(--border);color:var(--text)">✉ Enviar por mail (indicaciones y material)</button>
+              <button class="btn appdipo-envio" onclick="enviarIndicacionesApp('evol')" title="Manda el PDF de estas indicaciones a la app del paciente (Mi consulta de hoy)" style="width:auto;margin:0;padding:7px 16px;font-size:12px;background:#E8F4FB;border:1.5px solid #3089CA;color:#2770A8;display:none">📲 Enviar a la app</button>
             </div>
           </div>
 
@@ -5422,6 +5423,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
       <button class="btn btn-secondary" style="flex:1;min-width:120px" onclick="cerrarModalIndicaciones()">Cancelar</button>
       <button class="btn btn-teal" style="flex:1;min-width:120px" onclick="generarPDF('indicaciones')">📄 Descargar PDF</button>
       <button class="btn" style="flex:1;min-width:120px;background:#00b894" onclick="enviarPorMail('indicaciones')">✉️ Enviar por mail</button>
+      <button class="btn appdipo-envio" style="flex:1;min-width:120px;background:#3089CA;display:none" onclick="enviarIndicacionesApp('modal')">📲 Enviar a la app</button>
     </div>
   </div>
 </div>
@@ -48860,6 +48862,54 @@ document.addEventListener('click', async function(e){
       btn.title = 'AppDipo: semana de tratamiento, ánimo promedio 14 d, días con hábitos en 7 d, dudas sin leer y alerta del check-in';
     }catch(e){ console.warn('[AppDipo chip]', e); }
   };
+  // ── 📲 Enviar a la app del paciente (Mi consulta de hoy) ──
+  // Los botones solo se ven para quienes tienen AppDipo habilitado
+  function _appdipoMostrarEnvios(){
+    var nav = document.getElementById('nav-tab-appdipo'), ver = !!nav && nav.style.display !== 'none';
+    document.querySelectorAll('.appdipo-envio').forEach(function(b){ b.style.display = ver ? '' : 'none'; });
+  }
+  setInterval(_appdipoMostrarEnvios, 1500);
+  window.enviarIndicacionesApp = async function(origen){
+    var p = (typeof pacienteActual !== "undefined") ? pacienteActual : null; if(!p){ alert("Abrí primero un paciente."); return; }
+    var el = origen === 'evol' ? document.getElementById('evol_indicaciones_editor') : document.getElementById('ind_contenido');
+    var txt = el ? ((el.innerText || el.value || '')).trim() : '';
+    if(!txt){ alert('Escribí las indicaciones.'); return; }
+    var dni = String(p.dni || '');
+    var btn = document.querySelector('.appdipo-envio[onclick*="\'' + origen + '\'"]');
+    var rotulo = btn ? btn.textContent : '';
+    function fin(){ if(btn){ btn.disabled = false; btn.textContent = rotulo; } }
+    if(btn){ btn.disabled = true; btn.textContent = 'Enviando...'; }
+    try{
+      var ap = await window.sb.from('appdipo_pacientes').select('dni').eq('dni', dni).maybeSingle();
+      if(ap.error || !ap.data){ fin(); alert('Este paciente todavía no tiene la app habilitada.\nHabilitalo desde AppDipo (📱) y después podés enviarle las indicaciones.'); return; }
+      var info = await new Promise(function(res, rej){
+        try{
+          if(origen === 'evol') _getLogoPNG(function(){ try{ res(_crearPDFIndicacionesEvol(txt, true)); }catch(e){ rej(e); } });
+          else generarPDF('indicaciones', function(doc, filename){ res({ doc: doc, filename: filename }); });
+        }catch(e){ rej(e); }
+      });
+      var blob = info.doc.output('blob');
+      var ruta = dni + '/' + Date.now() + '.pdf';
+      var up = await window.sb.storage.from('appdipo-indicaciones').upload(ruta, blob, { contentType: 'application/pdf' });
+      if(up.error) throw up.error;
+      var h = new Date(), fecha = h.getFullYear() + '-' + String(h.getMonth()+1).padStart(2,'0') + '-' + String(h.getDate()).padStart(2,'0');
+      var sess = await window.sb.auth.getSession(); var tok = sess && sess.data && sess.data.session ? sess.data.session : null;
+      var ins = await window.sb.from('appdipo_indicaciones').insert({ dni: dni, titulo: 'Mi consulta de hoy', fecha: fecha, archivo: ruta, subido_por: tok && tok.user ? tok.user.email : null });
+      if(ins.error){ await window.sb.storage.from('appdipo-indicaciones').remove([ruta]); throw ins.error; }
+      var aviso = '';
+      try{   // aviso al celular (si el paciente lo activó)
+        var r = await fetch('https://qdjzetylyojfjdottjrk.supabase.co/functions/v1/enviar-push', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + (tok ? tok.access_token : '') },
+          body: JSON.stringify({ dni: dni, titulo: 'Tu consulta de hoy', texto: 'Tu médico/a te dejó las indicaciones en la app.' }) });
+        var j = await r.json().catch(function(){ return {}; });
+        aviso = j && j.enviados > 0 ? '\nTambién le llegó el aviso al celular.' : '';
+      }catch(e){}
+      fin(); alert('✅ Indicaciones enviadas a la app de ' + (p.nombre || 'el paciente') + '.' + aviso);
+    }catch(e){
+      console.error('[AppDipo envío]', e); fin();
+      alert('No se pudo enviar a la app: ' + (e && e.message ? e.message : e) + '\n(Si dice que no existe la tabla o el bucket, falta correr mejoras_v13.sql.)');
+    }
+  };
+
   if(typeof window.abrirEvolucion === 'function'){
     var _orig = window.abrirEvolucion;
     window.abrirEvolucion = async function(dni){
