@@ -483,6 +483,12 @@
     <button class="salir" id="btnSalir">Salir</button>
   </header>
   <main>
+    <div class="card" id="cardClaves" style="display:none;border:2px solid var(--coral);">
+      <h3>🔑 Pedidos de clave <span id="clavesN" style="background:var(--coral);color:#fff;border-radius:10px;padding:2px 9px;font-size:.75rem;vertical-align:middle;"></span></h3>
+      <p style="font-size:0.82rem;color:var(--texto-suave);margin:0 0 10px;">Pacientes que tocaron “¿Olvidaste tu contraseña?”. Al blanquear, la clave vuelve a ser los 3 últimos dígitos del DNI y la app les pide elegir una nueva. Después se la mandás por mail.</p>
+      <div id="listaClaves"></div>
+    </div>
+
     <div class="card" id="cardTipProf">
       <h3>💡 Tip del día para pacientes</h3>
       <p style="font-size:0.82rem;color:var(--texto-suave);margin:0 0 14px;">Este tip aparece en la solapa "Hoy" de la app de pacientes, el día que elijas. Podés cargar tips por adelantado cambiando la fecha.</p>
@@ -581,6 +587,16 @@
       <button class="btn btn-primary" id="btnEnviarDevolucion" style="width:auto;padding:10px 22px;">📨 Enviar mensaje</button>
       <div class="obj-ali-guardado" id="devoMsg">✓ Mensaje enviado.</div>
       <div class="devo-hist" id="historialDevoluciones"></div>
+    </div>
+
+    <div class="card" id="cardConsultaHoy">
+      <h3>📄 Mi consulta de hoy (PDF para el paciente)</h3>
+      <p style="font-size:0.82rem;color:var(--texto-suave);margin:0 0 12px;">Subí el PDF de tu evolución o indicaciones: le aparece en el inicio de la app como “Mi consulta de hoy”, marcado como nuevo hasta que lo abra.</p>
+      <div class="campo"><label for="indTitulo">Título</label><input type="text" id="indTitulo" maxlength="80"></div>
+      <div class="campo"><label for="indArchivo">Archivo PDF</label><input type="file" id="indArchivo" accept="application/pdf"></div>
+      <button class="btn btn-primary" id="btnEnviarIndic" type="button" style="width:auto;padding:10px 22px;">📲 Enviar a la app</button>
+      <div class="obj-ali-guardado" id="indMsg">✓ Enviado.</div>
+      <div id="listaIndic" style="margin-top:12px;"></div>
     </div>
 
     <div class="card">
@@ -863,9 +879,9 @@
     <p>Compartí estos datos con el paciente para que ingrese a AppDipo pacientes:</p>
     <div class="credencial">
       <div><span class="credencial-label">DNI</span><span class="credencial-valor" id="modalDni">—</span></div>
-      <div><span class="credencial-label">Contraseña</span><span class="credencial-valor" id="modalPassword">—</span></div>
+      <div><span class="credencial-label">Clave inicial (3 últimos del DNI)</span><span class="credencial-valor" id="modalPassword">—</span></div>
     </div>
-    <p class="modal-nota">Podés cambiarla cuando quieras volviendo a tocar "Habilitar / restablecer acceso".</p>
+    <p class="modal-nota">En su primer ingreso la app le pide elegir una contraseña propia. Si la olvida, tocá de nuevo "Habilitar / restablecer acceso" (o atendé su pedido en 🔑 Pedidos de clave).</p>
     <button class="btn btn-primary" id="btnCerrarModal">Listo</button>
   </div>
 </div>
@@ -980,7 +996,7 @@ async function hacerLogin(){
 
   vistaLogin.style.display = 'none';
   vistaApp.style.display = 'block';
-  cargarPacientes();
+  cargarPacientes().then(cargarPedidosClave, cargarPedidosClave);
   cargarTipDelDiaProf();
 }
 
@@ -1150,6 +1166,7 @@ async function abrirFicha(dni){
   cargarMetasProf(dni);
   cargarTratamientoProf(dni);
   cargarCuestionariosProf(dni);
+  cargarIndicacionesProf(dni);
   cargarCheckinsProf(dni);
   cargarDudasProf(dni);
   cargarConsentProf(dni);
@@ -2665,7 +2682,7 @@ async function copiarResumenHC(){
     document.getElementById('profNombre2').textContent = nombreProf;
     vistaLogin.style.display = 'none';
     vistaApp.style.display = 'block';
-    cargarPacientes();
+    cargarPacientes().then(cargarPedidosClave, cargarPedidosClave);
     cargarTipDelDiaProf();
   } else if(EMBEBIDO){
     vistaLogin.innerHTML = '<div style="max-width:420px;margin:60px auto;text-align:center;padding:24px;font-family:inherit;"><h3>Sesión no disponible</h3><p>Iniciá sesión en URCyM con tu usuario y volvé a abrir esta pestaña.</p></div>';
@@ -2699,6 +2716,104 @@ async function appdipoAbrirPaciente(dni, seccion){
   return !!p;
 }
 window.appdipoAbrirPaciente = appdipoAbrirPaciente;
+
+// ═══ PEDIDOS DE CLAVE ═══
+function nombreProfActual(){ return (usuarioActual && String(usuarioActual.email || '').includes('bertani')) ? 'Dr. Omar Bertani' : 'Dra. Bárbara Guerrero'; }
+function fmtFH(t){ const d = new Date(t); return d.toLocaleString('es-AR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }); }
+async function cargarPedidosClave(){
+  const card = document.getElementById('cardClaves');
+  if(!card) return;
+  const { data, error } = await sb.from('appdipo_pedidos_clave').select('*').is('atendido_at', null).order('created_at', { ascending:false }).limit(50);
+  if(error || !data || !data.length){ card.style.display = 'none'; if(error) console.warn('[claves] falta mejoras_v13.sql', error); return; }
+  card.style.display = 'block';
+  document.getElementById('clavesN').textContent = data.length;
+  document.getElementById('listaClaves').innerHTML = data.map(r => {
+    const pac = (typeof pacientesCache !== 'undefined' ? pacientesCache : []).find(x => String(x.dni) === String(r.dni));
+    const nombre = pac && pac.pacientes ? `${pac.pacientes.nombre || ''} ${pac.pacientes.apellido || ''}`.trim() : '(paciente no encontrado en la lista)';
+    const mailTag = r.email_registrado
+      ? '<span style="color:#1F7A52;font-weight:700;">mail de la ficha de URCyM</span>'
+      : '<span style="color:#B7791F;font-weight:700;">⚠ mail escrito por quien pidió la clave (no está en la ficha): confirmá que es el paciente</span>';
+    return `<div class="fila-clave" data-id="${r.id}" style="border:1px solid var(--gris);border-radius:12px;padding:10px 12px;margin-bottom:8px;">
+      <div style="font-weight:700;">${escP(nombre)} <span style="font-weight:400;color:var(--texto-suave);">· DNI ${escP(r.dni)} · ${fmtFH(r.created_at)}</span></div>
+      <div style="font-size:.82rem;margin:3px 0 8px;">${escP(r.email || '—')} · ${mailTag}</div>
+      <div class="acc-clave"><button type="button" class="btn btn-primary" data-blanq="${r.id}" style="width:auto;padding:8px 14px;">🔑 Blanquear y preparar mail</button>
+      <button type="button" class="btn-cancelar-obj" data-desc="${r.id}">Descartar</button></div></div>`;
+  }).join('');
+  const porId = Object.fromEntries(data.map(r => [r.id, r]));
+  document.querySelectorAll('[data-blanq]').forEach(b => b.addEventListener('click', () => blanquearClave(porId[b.dataset.blanq], b)));
+  document.querySelectorAll('[data-desc]').forEach(b => b.addEventListener('click', async () => {
+    if(!confirm('¿Descartar este pedido sin enviar nada?')) return;
+    await sb.from('appdipo_pedidos_clave').update({ atendido_at: new Date().toISOString() }).eq('id', b.dataset.desc);
+    cargarPedidosClave();
+  }));
+}
+async function blanquearClave(r, btn){
+  if(!r) return;
+  if(!r.email_registrado && !confirm('El mail ' + r.email + ' NO está en la ficha: lo escribió quien pidió la clave.\n\n¿Confirmaste que es el paciente? Si seguís, se blanquea la clave y el mail se guarda en la ficha.')) return;
+  btn.disabled = true; btn.textContent = 'Blanqueando...';
+  const { data, error } = await sb.functions.invoke('habilitar-paciente', { body: { dni: r.dni } });
+  if(error || !data || data.error){ btn.disabled = false; btn.textContent = '🔑 Blanquear y preparar mail'; alert('No se pudo blanquear: ' + (data?.error || error?.message || 'error desconocido')); return; }
+  if(!r.email_registrado){ try{ await sb.from('pacientes').update({ email: r.email }).eq('dni', r.dni).or('email.is.null,email.eq.'); }catch(e){ console.warn('[claves] no se pudo guardar el mail en la ficha', e); } }
+  await sb.from('appdipo_pedidos_clave').update({ atendido_at: new Date().toISOString() }).eq('id', r.id);
+  const pac = (typeof pacientesCache !== 'undefined' ? pacientesCache : []).find(x => String(x.dni) === String(r.dni));
+  const nom = pac && pac.pacientes && pac.pacientes.nombre ? String(pac.pacientes.nombre).trim().split(' ')[0] : '';
+  const asunto = 'Tu acceso a AppDipo';
+  const cuerpo = `Hola${nom ? ' ' + nom : ''}, te restablecí la contraseña de AppDipo.\n\nPara entrar usá tu DNI y, como contraseña, los 3 últimos números de tu DNI (${data.password}). Al ingresar, la app te va a pedir que elijas una contraseña propia.\n\nCualquier duda, escribime.\n\nSaludos,\n${nombreProfActual()}`;
+  const fila = document.querySelector(`.fila-clave[data-id="${r.id}"]`);
+  if(fila){
+    fila.innerHTML = `<div style="font-weight:700;color:#1F7A52;">✅ Clave blanqueada (${escP(r.dni)}). Ahora mandale el mail:</div>
+      <textarea readonly rows="6" style="width:100%;margin:8px 0;font:inherit;font-size:.82rem;">${escP(cuerpo)}</textarea>
+      <a class="btn btn-primary" style="width:auto;padding:8px 14px;display:inline-block;text-decoration:none;" target="_blank" rel="noopener" href="mailto:${encodeURIComponent(r.email).replace(/%40/g,'@')}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}">✉ Abrir en mi mail</a>
+      <button type="button" class="btn-habilitar" style="margin-top:0;" id="cp${r.id}">📋 Copiar mensaje</button>`;
+    document.getElementById('cp' + r.id).addEventListener('click', async () => { try{ await navigator.clipboard.writeText(cuerpo); document.getElementById('cp' + r.id).textContent = '✓ Copiado'; }catch(e){ fila.querySelector('textarea').select(); } });
+  }
+  document.getElementById('clavesN').textContent = Math.max(0, (parseInt(document.getElementById('clavesN').textContent, 10) || 1) - 1) || '';
+}
+
+// ═══ MI CONSULTA DE HOY (PDF) ═══
+async function cargarIndicacionesProf(dni){
+  const cont = document.getElementById('listaIndic');
+  document.getElementById('indTitulo').value = 'Mi consulta de hoy';
+  document.getElementById('indArchivo').value = '';
+  cont.innerHTML = '<div class="vacio">Cargando...</div>';
+  const { data, error } = await sb.from('appdipo_indicaciones').select('*').eq('dni', dni).order('created_at', { ascending:false }).limit(20);
+  if(error){ cont.innerHTML = '<div class="vacio">No se pudo leer (¿corriste mejoras_v13.sql?).</div>'; return; }
+  if(!data.length){ cont.innerHTML = '<div class="vacio">Todavía no enviaste ninguno.</div>'; return; }
+  cont.innerHTML = data.map(x => `<div style="display:flex;gap:8px;align-items:center;border-top:1px solid var(--gris);padding:8px 0;font-size:.85rem;">
+    <div style="flex:1;min-width:0;"><b>${escP(x.titulo)}</b><div style="color:var(--texto-suave);font-size:.76rem;">${escP(x.fecha)} · ${x.leido_at ? '✓ leído ' + fmtFH(x.leido_at) : 'todavía sin leer'}</div></div>
+    <button type="button" class="btn-habilitar" style="margin:0;" data-ver="${x.id}">Ver</button>
+    <button type="button" class="btn-cancelar-obj" style="margin:0;color:var(--coral);" data-bor="${x.id}">🗑</button></div>`).join('');
+  const porId = Object.fromEntries(data.map(x => [x.id, x]));
+  cont.querySelectorAll('[data-ver]').forEach(b => b.addEventListener('click', async () => {
+    const { data: u, error: e } = await sb.storage.from('appdipo-indicaciones').createSignedUrl(porId[b.dataset.ver].archivo, 300);
+    if(e || !u) alert('No se pudo abrir el archivo.'); else window.open(u.signedUrl, '_blank', 'noopener');
+  }));
+  cont.querySelectorAll('[data-bor]').forEach(b => b.addEventListener('click', async () => {
+    if(!confirm('¿Borrar este PDF? El paciente deja de verlo.')) return;
+    const x = porId[b.dataset.bor];
+    await sb.storage.from('appdipo-indicaciones').remove([x.archivo]);
+    const r = await sb.from('appdipo_indicaciones').delete().eq('id', x.id);
+    if(r.error) alert('No se pudo borrar: ' + r.error.message); else cargarIndicacionesProf(dni);
+  }));
+}
+document.getElementById('btnEnviarIndic').addEventListener('click', async () => {
+  if(!pacienteSeleccionado) return;
+  const dni = pacienteSeleccionado.dni, f = document.getElementById('indArchivo').files[0];
+  const titulo = (document.getElementById('indTitulo').value || '').trim() || 'Mi consulta de hoy';
+  if(!f){ alert('Elegí un archivo PDF.'); return; }
+  if(f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)){ alert('El archivo tiene que ser un PDF.'); return; }
+  if(f.size > 15 * 1024 * 1024){ alert('El PDF pesa más de 15 MB. Probá con uno más liviano.'); return; }
+  const btn = document.getElementById('btnEnviarIndic'); btn.disabled = true; btn.textContent = 'Enviando...';
+  const ruta = `${dni}/${Date.now()}.pdf`;
+  const up = await sb.storage.from('appdipo-indicaciones').upload(ruta, f, { contentType: 'application/pdf' });
+  if(up.error){ btn.disabled = false; btn.textContent = '📲 Enviar a la app'; alert('No se pudo subir: ' + up.error.message); return; }
+  const hoy = new Date(); const fecha = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0');
+  const ins = await sb.from('appdipo_indicaciones').insert({ dni, titulo, fecha, archivo: ruta, subido_por: usuarioActual ? usuarioActual.email : null });
+  btn.disabled = false; btn.textContent = '📲 Enviar a la app';
+  if(ins.error){ await sb.storage.from('appdipo-indicaciones').remove([ruta]); alert('No se pudo guardar: ' + ins.error.message); return; }
+  const m = document.getElementById('indMsg'); m.style.display = 'block'; setTimeout(() => { m.style.display = 'none'; }, 2500);
+  cargarIndicacionesProf(dni);
+});
 </script>
 </body>
 </html>
