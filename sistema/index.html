@@ -1737,6 +1737,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
     <div class="nav-tab" id="nav-tab-plantillas" style="display:none" onclick="showPage('plantillas')">📋 Plantillas</div>
     <div class="nav-tab" id="nav-tab-online" style="display:none" onclick="window.vidAbrirPanel&&vidAbrirPanel(window._vidHayConsultas?'con':'')" title="Recetas y consultas online">🌐 Online<span class="on-n" style="display:none">0</span></div>
     <div class="nav-tab" id="nav-tab-pend" style="display:none" onclick="_menuPendientes(event)" title="Recetas, consultas y comprobantes pendientes"><span class="np-pill">🔔 <span class="np-n">0</span> <span class="np-txt">pendientes</span></span></div>
+    <div class="nav-tab" id="nav-tab-appdipo" style="display:none" onclick="abrirAppDipo()">📱 AppDipo</div>
   </div>
   <div class="content">
 
@@ -2574,6 +2575,12 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
     </div>
 
     <!-- ── Página GESTIÓN PROFESIONAL (solo admin) ── -->
+    <!-- APPDIPO (panel profesional embebido; ver script "AppDipo integrado" al final) -->
+    <div class="page" id="page-appdipo" style="padding:0">
+      <div id="appdipoWrap"></div>
+      <div id="appdipoAyuda" style="display:none;max-width:560px;margin:40px auto;padding:20px;border:1.5px solid var(--border);border-radius:14px;background:#fff;font-size:14px;line-height:1.5"></div>
+    </div>
+
     <div class="page" id="page-gestion" style="padding:28px;">
       <style>
         .gp-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
@@ -3561,6 +3568,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
           <button class="btn-previas" onclick="abrirCargaDiferida()" title="Escribir ahora una consulta que ya hiciste: queda la fecha y hora reales de carga y a qué consulta corresponde">🕓 Carga diferida</button>
           <button class="btn-previas" onclick="abrirCargaEvolucionHistorica()">📅 Cargar evolución histórica</button>
           <button class="btn-previas" onclick="abrirPrevias()">📋 Previas</button>
+          <button class="btn-previas" id="evol_appdipo_btn" onclick="abrirAppDipo(pacienteActual && pacienteActual.dni)" style="display:none" title="Seguimiento en AppDipo">📱 AppDipo<span id="evol_appdipo_txt" style="font-weight:500;margin-left:6px"></span></button>
           <button class="btn-previas" onclick="abrirAuditoria()" title="Quién cambió qué y cuándo">🕘 Cambios</button>
           <!-- Próxima consulta -->
           <div style="display:flex;align-items:center;gap:6px;background:#f0f4f9;border:1.5px solid var(--border);border-radius:12px;padding:6px 12px">
@@ -7676,6 +7684,7 @@ function _entrarAlSistema() {
       if(navFinanzas) navFinanzas.style.display = '';
       if(navMisPacientes) navMisPacientes.style.display = 'none';
       if(navGestion) navGestion.style.display = currentUser.readonly ? 'none' : '';   // el invitado no ve Gestión
+      var navAD = document.getElementById('nav-tab-appdipo'); if(navAD) navAD.style.display = currentUser.readonly ? 'none' : '';
       if(navInvestigacion) navInvestigacion.style.display = '';
       if(navPacientes) navPacientes.style.display = '';
       // Cierre: blindado para el invitado (ni lo ve)
@@ -48792,5 +48801,74 @@ document.addEventListener('click', async function(e){
 </script>
 <style>button.rec-addtel{border:1px dashed #cbd5e1;background:#fff;border-radius:8px;padding:4px 8px;cursor:pointer;color:#64748b;font:italic 12px var(--font-main)}button.rec-addtel:hover{border-color:#16a34a;color:#16a34a}a.rec-env{text-decoration:none}</style>
 <style>#ag-pac-datos .apd-falta{background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:6px 10px;font-size:12px;margin-bottom:6px;line-height:1.4}</style>
+<script>
+// ═══ AppDipo integrado ═══ (código nuevo, no modifica nada existente; todo va en try/catch)
+(function(){
+  // El panel de AppDipo vive en el mismo dominio, en la carpeta "appdipo" junto a este index.html
+  var APPDIPO_URL = 'appdipo/index.html';
+  var frame = null, pendiente = null;
+
+  function ayuda(){
+    var a = document.getElementById('appdipoAyuda'); if(!a) return;
+    a.style.display = 'block';
+    a.innerHTML = '<b>No se pudo cargar el panel de AppDipo.</b><br>Subí el archivo del panel profesional como <code>' + APPDIPO_URL + '</code> (carpeta <code>appdipo</code>, al lado del index.html de URCyM) y recargá.';
+  }
+  function abrirPaciente(dni, seccion){
+    try{ frame.contentWindow.appdipoAbrirPaciente(String(dni), seccion); }catch(e){ console.error('[AppDipo]', e); }
+  }
+  var pendienteSec = null;
+  window.abrirAppDipo = function(dni, seccion){
+    try{
+      showPage('appdipo');
+      var t = document.getElementById('nav-tab-appdipo'); if(t) t.classList.add('active');
+      var wrap = document.getElementById('appdipoWrap');
+      if(!frame){
+        frame = document.createElement('iframe');
+        frame.id = 'appdipoFrame';
+        frame.style.cssText = 'width:100%;height:calc(100vh - 118px);border:0;background:#fff';
+        frame.addEventListener('load', function(){
+          frame._listo = true;
+          try{ if(!frame.contentDocument || !frame.contentDocument.getElementById('vista-login')) ayuda(); }catch(e){ ayuda(); }
+          if(pendiente){ var d = pendiente; pendiente = null; abrirPaciente(d, pendienteSec); pendienteSec = null; }
+        });
+        if(dni){ pendiente = dni; pendienteSec = seccion || null; }
+        frame.src = APPDIPO_URL;
+        wrap.appendChild(frame);
+      } else if(dni){
+        if(frame._listo) abrirPaciente(dni, seccion); else { pendiente = dni; pendienteSec = seccion || null; }
+      }
+    }catch(e){ console.error('[AppDipo]', e); alert('No se pudo abrir AppDipo'); }
+  };
+
+  // Resumen del paciente en la barra de la evolución
+  window.appdipoChipEvolucion = async function(dni){
+    var btn = document.getElementById('evol_appdipo_btn'), txt = document.getElementById('evol_appdipo_txt');
+    if(!btn) return;
+    var nav = document.getElementById('nav-tab-appdipo');
+    if(!nav || nav.style.display === 'none'){ btn.style.display = 'none'; return; }   // solo para quienes ven AppDipo
+    btn.style.display = ''; txt.textContent = ''; btn.style.borderColor = ''; btn.title = 'Seguimiento en AppDipo';
+    try{
+      var r = await window.sb.from('appdipo_resumen_urcym').select('*').eq('dni', String(dni)).maybeSingle();
+      if(r.error || !r.data){ txt.textContent = '· no activo'; return; }
+      var d = r.data, partes = [];
+      if(d.semana_tratamiento) partes.push('sem ' + d.semana_tratamiento);
+      if(d.animo_prom_14d != null) partes.push('ánimo ' + String(d.animo_prom_14d).replace('.', ','));
+      partes.push(d.dias_habitos_7d + '/7 d');
+      if(d.dudas_sin_leer > 0) partes.push('❓' + d.dudas_sin_leer);
+      if(d.alerta_checkin_21d){ partes.push('⚠'); btn.style.borderColor = '#E25247'; }
+      txt.textContent = '· ' + partes.join(' · ');
+      btn.title = 'AppDipo: semana de tratamiento, ánimo promedio 14 d, días con hábitos en 7 d, dudas sin leer y alerta del check-in';
+    }catch(e){ console.warn('[AppDipo chip]', e); }
+  };
+  if(typeof window.abrirEvolucion === 'function'){
+    var _orig = window.abrirEvolucion;
+    window.abrirEvolucion = async function(dni){
+      var res = await _orig.apply(this, arguments);
+      try{ window.appdipoChipEvolucion(dni); }catch(e){}
+      return res;
+    };
+  }
+})();
+</script>
 </body>
 </html>
