@@ -136,6 +136,8 @@
   .badge.alerta{background:#FCEBEA; color:var(--coral);}
   .badge.sin-datos{background:#F0F0F0; color:var(--texto-suave);}
 
+  .sem-dot{display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:8px; vertical-align:middle;} .sem-dot.rojo{background:#E25247; box-shadow:0 0 0 3px #FBE3E0;} .sem-dot.amarillo{background:#EDA93C; box-shadow:0 0 0 3px #FCEFD2;} .sem-dot.verde{background:#2DA67B;}
+  .sem-mot{font-size:.76rem; color:#C2680E; margin-top:3px; line-height:1.35; max-width:520px;}
   .vacio{text-align:center; color:var(--texto-suave); padding:40px 10px;}
 
   /* ---------- FICHA PACIENTE ---------- */
@@ -506,6 +508,7 @@
 
     <div class="filtros" id="filtrosLista">
       <button type="button" class="filtro sel" data-filtro="todos">Todos</button>
+      <button type="button" class="filtro alerta" data-filtro="semaforo">🚦 Para revisar primero</button>
       <button type="button" class="filtro alerta" data-filtro="inactivos">Sin cargar hace 3+ días</button>
       <button type="button" class="filtro alerta" data-filtro="alertas">⚠ Efectos para revisar</button>
       <button type="button" class="filtro" data-filtro="turnos">Turno en los próximos 7 días</button>
@@ -1043,21 +1046,52 @@ async function cargarPacientes(){
     return { ...p, ultima_carga: fechas.length ? fechas[fechas.length - 1] : null };
   }));
 
-  // Alertas del check-in semanal: el último check-in (de las últimas 3 semanas) quedó marcado para revisar
+  // Check-ins y medidas (para alertas y semáforo)
   try{
     const { data: chks, error: errC } = await sb.from('appdipo_checkins')
-      .select('dni, semana_inicio, alerta, created_at').order('created_at', { ascending: false }).limit(3000);
+      .select('*').order('created_at', { ascending: false }).limit(4000);
     if(!errC && chks){
-      const ult = {};
-      chks.forEach(c => { if(!ult[c.dni]) ult[c.dni] = c; });
-      conUltimaFecha.forEach(p => { const c = ult[p.dni]; p.alerta_checkin = !!(c && c.alerta && diasDesde(c.semana_inicio) <= 21); });
+      const ult = {}, w5 = {};
+      chks.forEach(c => { if(!ult[c.dni]) ult[c.dni] = c; if(c.who5_total != null && !w5[c.dni]) w5[c.dni] = c; });
+      conUltimaFecha.forEach(p => {
+        const c = ult[p.dni]; p.alerta_checkin = !!(c && c.alerta && diasDesde(c.semana_inicio) <= 21);
+        p._ck = c || null; p._w5 = w5[p.dni] || null;
+      });
     }
   }catch(e){ console.warn('[alertas]', e); }
+  try{
+    const { data: rg } = await sb.from('appdipo_registros').select('dni, fecha, peso_kg, cintura_cm').not('peso_kg', 'is', null).order('fecha', { ascending: false }).limit(6000);
+    const up = {}; (rg || []).forEach(r => { if(!up[r.dni]) up[r.dni] = r.fecha; });
+    conUltimaFecha.forEach(p => { p._ultPeso = up[p.dni] || null; });
+  }catch(e){ console.warn('[semaforo medidas]', e); }
+  conUltimaFecha.forEach(p => { p._sem = semaforoDe(p); });
 
   pacientesCache = conUltimaFecha;
   aplicarFiltros();
 }
 
+
+// SEMÁFORO: rojo = revisar primero; amarillo = atención; verde = al día
+function semaforoDe(p){
+  const rojo = [], amar = [];
+  const c = p._ck, modo = p.modo_registro || null;
+  if(c && c.alerta && diasDesde(c.semana_inicio) <= 21) rojo.push('Efectos para revisar (vómitos, dolor abdominal o molestia intensa)');
+  if(p._w5 && p._w5.who5_total != null && p._w5.who5_total < 13 && diasDesde(p._w5.semana_inicio) <= 45) rojo.push(`Bienestar bajo (WHO-5: ${p._w5.who5_total}/25)`);
+  const dCk = c ? diasDesde(c.semana_inicio) : null;
+  if(c && c.adherencia_med === 'no' && dCk <= 14) rojo.push('No pudo tomar/aplicarse la medicación');
+  if(c && c.adherencia_med === 'parcial' && dCk <= 14) amar.push('Se salteó alguna toma o aplicación');
+  if(modo === 'semanal' && (p.fecha_primera_aplicacion || (c && c.semana_trat))){
+    if(dCk === null) amar.push('Todavía no hizo ningún check-in');
+    else if(dCk > 10) amar.push(`Sin check-in hace ${dCk} días`);
+  }
+  const dP = p._ultPeso ? diasDesde(p._ultPeso) : null;
+  if(p._ultPeso && dP > 30) amar.push(`Sin cargar peso hace ${dP} días`);
+  if(p._w5 && p._w5.who5_total != null && p._w5.who5_total < 18 && p._w5.who5_total >= 13 && diasDesde(p._w5.semana_inicio) <= 45) amar.push(`Bienestar en descenso (WHO-5: ${p._w5.who5_total}/25)`);
+  const d = diasDesde(p.ultima_carga);
+  if(modo === 'diario' && d !== null && d > 7) amar.push(`Sin cargar nada hace ${d} días`);
+  if(modo === 'diario' && d === null) amar.push('Eligió registrar todos los días y todavía no cargó nada');
+  return { nivel: rojo.length ? 'rojo' : (amar.length ? 'amarillo' : 'verde'), motivos: [...rojo, ...amar] };
+}
 function aFechaLocalP(str){            // 'YYYY-MM-DD' → fecha local (sin desfase de UTC)
   const [y, m, d] = String(str).slice(0, 10).split('-').map(Number);
   return new Date(y, m - 1, d);
@@ -1088,10 +1122,12 @@ function renderizarLista(lista){
     const t = turnoDe(p);
     const chipTurno = t ? `<span class="chip-turno">📅 ${t.toLocaleDateString('es-AR', { weekday:'short', day:'2-digit', month:'2-digit' })} ${t.toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false })}</span>` : '';
 
+    const sm = p._sem || { nivel:'verde', motivos:[] };
     return `<div class="paciente-card" data-dni="${p.dni}">
       <div>
-        <div class="nombre">${escP(nombre)}</div>
+        <div class="nombre"><span class="sem-dot ${sm.nivel}"></span>${escP(nombre)}</div>
         <div class="dni">DNI ${p.dni}</div>
+        ${sm.motivos.length ? `<div class="sem-mot">${sm.motivos.map(escP).join(' · ')}</div>` : ''}
       </div>
       <div class="lado">${badge}${p.alerta_checkin ? '<span class="chip-alerta">⚠ Efectos para revisar</span>' : ''}${chipTurno}</div>
     </div>`;
@@ -1120,8 +1156,10 @@ function aplicarFiltros(){
   });
   if(filtroLista === 'inactivos') lista = lista.filter(esInactivo);
   if(filtroLista === 'alertas') lista = lista.filter(p => p.alerta_checkin);
+  if(filtroLista === 'semaforo') lista = lista.filter(p => p._sem && p._sem.nivel !== 'verde').sort((a, b) => (a._sem.nivel === 'rojo' ? 0 : 1) - (b._sem.nivel === 'rojo' ? 0 : 1));
   if(filtroLista === 'turnos') lista = lista.filter(turnoProximo).sort((a, b) => turnoDe(a) - turnoDe(b));
   const nIn = pacientesCache.filter(esInactivo).length, nTu = pacientesCache.filter(turnoProximo).length;
+  { const nr = pacientesCache.filter(p => p._sem && p._sem.nivel === 'rojo').length, na = pacientesCache.filter(p => p._sem && p._sem.nivel === 'amarillo').length; document.querySelector('[data-filtro="semaforo"]').textContent = `🚦 Para revisar primero (${nr} rojos · ${na} amarillos)`; }
   document.querySelector('[data-filtro="alertas"]').textContent = `⚠ Efectos para revisar (${pacientesCache.filter(p => p.alerta_checkin).length})`;
   document.querySelector('[data-filtro="inactivos"]').textContent = `Sin cargar hace 3+ días (${nIn})`;
   document.querySelector('[data-filtro="turnos"]').textContent = `Turno en los próximos 7 días (${nTu})`;
@@ -1165,6 +1203,7 @@ async function abrirFicha(dni){
   SECCIONES_INFO_PROF.forEach(s => limpiarFormContenido(s, true));
 
   renderTurnoFicha();
+  { const mt = { diario:'📅 Registra todos los días', semanal:'🗓️ Registra una vez por semana', ninguno:'🌿 Por ahora no registra' }[pacienteSeleccionado.modo_registro]; const fc = document.getElementById('fichaConsent'); fc.dataset.modo = mt || '⏳ Todavía no eligió cómo registrar'; }
   document.getElementById('inDevolucion').value = '';
   renderPlantillas();
   cargarDevolucionesProf(dni);
@@ -2141,6 +2180,18 @@ async function cargarDudasProf(dni){
     cargarDudasProf(dni);
   });
 }
+
+const ALIM_ETQ = [['verduras','Verduras'],['frutas','Frutas'],['legumbres','Legumbres'],['pescado','Pescado'],['lacteos','Lácteos'],['integrales','Integrales'],['ultraprocesados','Ultraproc.'],['azucaradas','Beb. azuc.'],['alcohol','Alcohol'],['agua','Agua']];
+const ALIM_INV = { ultraprocesados:1, azucaradas:1, alcohol:1 };
+function alimentacionSemanalHTML(data){
+  const f = (data || []).filter(c => c.alim_semana).slice(0, 8);
+  if(!f.length) return '';
+  const celda = (k, v) => { if(v == null) return '<td>—</td>'; const bien = ALIM_INV[k] ? (7 - v) / 7 : v / 7; const col = bien >= .7 ? '#2c8f91' : bien >= .4 ? '#C2680E' : '#C0392B'; return `<td style="color:${col};font-weight:800;">${v}</td>`; };
+  const pr = { siempre:'En todas', a_veces:'En algunas', casi_nunca:'Casi nunca' }, sa = { no:'No', alguna_vez:'Alguna vez', seguido:'Seguido' };
+  return `<div style="margin-top:16px;font-weight:700;">🥗 Alimentación semanal (días de 7)</div><div style="overflow-x:auto;"><table class="evolucion"><thead><tr><th>Semana</th>${ALIM_ETQ.map(a => `<th>${a[1]}</th>`).join('')}<th>Proteína</th><th>Saltea</th><th>Se movió</th><th>Fuerza</th></tr></thead><tbody>` +
+    f.map(c => `<tr><td>${aFechaLocalP(c.semana_inicio).toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit' })}</td>${ALIM_ETQ.map(a => celda(a[0], c.alim_semana[a[0]])).join('')}<td>${pr[c.alim_semana.proteina] || '—'}</td><td>${sa[c.alim_semana.salteo] || '—'}</td><td>${c.alim_semana.af_dias ?? '—'}</td><td>${c.alim_semana.af_fuerza ?? '—'}</td></tr>`).join('') +
+    `</tbody></table></div><div class="obj-act-lista-txt" style="margin-top:6px;">Verde: patrón favorable · naranja: intermedio · rojo: desfavorable (en ultraprocesados, bebidas azucaradas y alcohol, menos días es mejor).</div>`;
+}
 async function cargarCheckinsProf(dni){
   const cont = document.getElementById('checkinsPaciente');
   const banner = document.getElementById('bannerAlertaCk');
@@ -2155,9 +2206,9 @@ async function cargarCheckinsProf(dni){
     banner.innerHTML = `<b>⚠ Para revisar:</b> en el check-in de la semana del ${aFechaLocalP(u.semana_inicio).toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit' })} refirió <b>${escP(efTxt(u))}</b>.${u.comentario ? '<br>Comentario: “' + escP(u.comentario) + '”' : ''}`;
     banner.style.display = 'block';
   }
-  cont.innerHTML = `<div style="overflow-x:auto;"><table class="evolucion"><thead><tr><th>Semana</th><th>Hambre</th><th>Saciedad</th><th>Antojos</th><th>Molestias</th><th>Medicación</th><th>Comentario</th></tr></thead><tbody>` +
-    data.map(c => `<tr class="${c.alerta ? 'fila-alerta' : ''}"><td>${aFechaLocalP(c.semana_inicio).toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit' })}${c.alerta ? ' ⚠' : ''}</td><td>${c.hambre ?? '—'}</td><td>${c.saciedad ?? '—'}</td><td>${c.antojos ?? '—'}</td><td>${escP(efTxt(c))}</td><td>${ETIQ_ADH[c.adherencia_med] || '—'}</td><td>${escP(c.comentario || '—')}</td></tr>`).join('') +
-    `</tbody></table></div><div class="obj-act-lista-txt" style="margin-top:8px;">Hambre, saciedad y antojos: 0 a 10. ⚠ = molestia moderada o intensa, vómitos o dolor abdominal.</div>`;
+  cont.innerHTML = `<div style="overflow-x:auto;"><table class="evolucion"><thead><tr><th>Semana</th><th>Hambre</th><th>Saciedad</th><th>Antojos</th><th>Molestias</th><th>Medicación</th><th>Dosis / sem.</th><th>Bienestar</th><th>Comentario</th></tr></thead><tbody>` +
+    data.map(c => `<tr class="${c.alerta ? 'fila-alerta' : ''}"><td>${aFechaLocalP(c.semana_inicio).toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit' })}${c.alerta ? ' ⚠' : ''}</td><td>${c.hambre ?? '—'}</td><td>${c.saciedad ?? '—'}</td><td>${c.antojos ?? '—'}</td><td>${escP(efTxt(c))}</td><td>${ETIQ_ADH[c.adherencia_med] || '—'}</td><td>${c.dosis_snapshot ? escP(c.dosis_snapshot) + (c.semana_trat ? '<br><span style="color:var(--texto-suave);font-size:.74rem;">sem. ' + c.semana_trat + '</span>' : '') : '—'}</td><td>${c.who5_total != null ? '<b style="color:' + (c.who5_total < 13 ? '#C0392B' : c.who5_total < 18 ? '#C2680E' : '#2c8f91') + '">' + c.who5_total + '/25</b>' + (c.who5_total < 13 ? ' ⚠' : '') : '—'}</td><td>${escP(c.comentario || '—')}</td></tr>`).join('') +
+    `</tbody></table></div><div class="obj-act-lista-txt" style="margin-top:8px;">Hambre, saciedad y antojos: 0 a 10. ⚠ = molestia moderada o intensa, vómitos o dolor abdominal. Bienestar: WHO-5 bruto 0 a 25 (menor a 13 = bienestar bajo, conviene indagar estado de ánimo).</div>` + alimentacionSemanalHTML(data);
 }
 
 // ═══ CONSENTIMIENTO (estado en la ficha) ═══
@@ -2167,7 +2218,8 @@ async function cargarConsentProf(dni){
   const { data, error } = await sb.from('appdipo_consentimientos').select('*').eq('dni', dni).order('created_at', { ascending:false }).limit(1);
   if(error) return;
   const c = data && data[0];
-  el.textContent = !c ? 'Investigación: sin responder' : `Investigación: ${c.acepta_investigacion ? 'acepta' : 'no acepta'} (${new Date(c.created_at).toLocaleDateString('es-AR')})`;
+  const mtxt = el.dataset.modo ? el.dataset.modo + ' · ' : '';
+  el.textContent = mtxt + (!c ? 'Investigación: sin responder' : `Investigación: ${c.acepta_investigacion ? 'acepta' : 'no acepta'} (${new Date(c.created_at).toLocaleDateString('es-AR')})`);
 }
 
 // ═══ EXPORTACIÓN PARA INVESTIGACIÓN ═══
@@ -2200,6 +2252,19 @@ const VARIABLES_EXPORT = [
   ['efectos_intensidad', 'Check-in: intensidad de las molestias (1 leve, 2 moderada, 3 intensa)'],
   ['adherencia_med', 'Check-in: medicación tomada o aplicada (completa, parcial, no, no_corresponde)'],
   ['alerta_efectos', 'Check-in: 1 si hubo molestia moderada o intensa, vómitos o dolor abdominal'],
+  ['modo_registro', 'Forma de registro elegida por el paciente (diario, semanal, ninguno)'],
+  ['af_dias_sem', 'Check-in: días de 7 con al menos 30 min de movimiento'],
+  ['af_fuerza_sem', 'Check-in: días de 7 con ejercicios de fuerza'],
+  ['dosis_check_in', 'Check-in: droga y dosis vigentes al momento de responder (foto del momento)'],
+  ['semana_trat_check_in', 'Check-in: semana de tratamiento al responder'],
+  ['alim_verduras_dias', 'Check-in: días de 7 con verduras'], ['alim_frutas_dias', 'Check-in: días de 7 con frutas'], ['alim_legumbres_dias', 'Check-in: días de 7 con legumbres'],
+  ['alim_pescado_dias', 'Check-in: días de 7 con pescado'], ['alim_lacteos_dias', 'Check-in: días de 7 con lácteos'], ['alim_integrales_dias', 'Check-in: días de 7 con cereales integrales'],
+  ['alim_ultraprocesados_dias', 'Check-in: días de 7 con ultraprocesados o snacks'], ['alim_azucaradas_dias', 'Check-in: días de 7 con bebidas azucaradas'],
+  ['alim_alcohol_dias', 'Check-in: días de 7 con alcohol'], ['alim_agua_dias', 'Check-in: días de 7 con 1,5 litros de agua o más'],
+  ['alim_proteina_comidas', 'Check-in: proteína en las comidas principales (siempre, a_veces, casi_nunca)'],
+  ['alim_salteo_comidas', 'Check-in: saltea comidas por falta de hambre (no, alguna_vez, seguido)'],
+  ['who5_bruto', 'Bienestar WHO-5, puntaje bruto 0 a 25 (cada 15 días; menor a 13 = bienestar bajo)'],
+  ['who5_pct', 'Bienestar WHO-5 en porcentaje (bruto x 4, 0 a 100)'],
   ['n_metas', 'Cantidad de metas semanales elegidas'],
   ['n_metas_cumplidas', 'Cantidad de metas semanales cumplidas'],
 ];
@@ -2218,6 +2283,7 @@ const sumDias = (f, n) => { const d = aFechaLocalP(f); d.setDate(d.getDate() + n
 const redond = (n, d = 2) => n == null ? null : Math.round(n * 10 ** d) / 10 ** d;
 const agruparPor = (arr, k) => arr.reduce((m, x) => ((m[x[k]] = m[x[k]] || []).push(x), m), {});
 
+const alimK = (ck, k) => (ck && ck.alim_semana && ck.alim_semana[k] != null) ? ck.alim_semana[k] : null;
 let ADIP_INICIO = {}, ADIP_ROWS = {};   // dni → primera aplicación (droga actual) / lista de tratamientos
 function construirFilasExport(pacs, cons, regs, habs, chks, metas, evs){
   const ultCons = {};
@@ -2262,6 +2328,13 @@ function construirFilasExport(pacs, cons, regs, habs, chks, metas, evs){
         hambre: ck ? ck.hambre : null, saciedad: ck ? ck.saciedad : null, antojos: ck ? ck.antojos : null,
         efectos: ck && ck.efectos ? ck.efectos.join('|') : null, efectos_intensidad: ck ? ck.efectos_intensidad : null,
         adherencia_med: ck ? ck.adherencia_med : null, alerta_efectos: ck ? (ck.alerta ? 1 : 0) : null,
+        modo_registro: p.modo_registro || null, af_dias_sem: alimK(ck, 'af_dias'), af_fuerza_sem: alimK(ck, 'af_fuerza'),
+        dosis_check_in: ck ? (ck.dosis_snapshot || null) : null, semana_trat_check_in: ck ? (ck.semana_trat ?? null) : null,
+        alim_verduras_dias: alimK(ck, 'verduras'), alim_frutas_dias: alimK(ck, 'frutas'), alim_legumbres_dias: alimK(ck, 'legumbres'), alim_pescado_dias: alimK(ck, 'pescado'),
+        alim_lacteos_dias: alimK(ck, 'lacteos'), alim_integrales_dias: alimK(ck, 'integrales'), alim_ultraprocesados_dias: alimK(ck, 'ultraprocesados'),
+        alim_azucaradas_dias: alimK(ck, 'azucaradas'), alim_alcohol_dias: alimK(ck, 'alcohol'), alim_agua_dias: alimK(ck, 'agua'),
+        alim_proteina_comidas: alimK(ck, 'proteina'), alim_salteo_comidas: alimK(ck, 'salteo'),
+        who5_bruto: ck && ck.who5_total != null ? ck.who5_total : null, who5_pct: ck && ck.who5_total != null ? ck.who5_total * 4 : null,
         n_metas: mW.length, n_metas_cumplidas: mW.filter(m => m.cumplida === true).length
       });
     }
