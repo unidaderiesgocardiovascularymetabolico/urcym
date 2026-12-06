@@ -656,6 +656,11 @@
       <div class="grafico-wrap" id="graficoPeso"></div>
     </div>
 
+    <div class="card" id="cardAntHC">
+      <h3>📏 Antropometría de la HC</h3>
+      <div id="antHCPaciente"><div class="vacio">Cargando...</div></div>
+    </div>
+
     <div class="card">
       <h3>Historial de mediciones</h3>
       <div style="overflow-x:auto;">
@@ -1167,6 +1172,7 @@ async function abrirFicha(dni){
   cargarTratamientoProf(dni);
   cargarCuestionariosProf(dni);
   cargarIndicacionesProf(dni);
+  cargarAntropometriaHC(dni);
   cargarCheckinsProf(dni);
   cargarDudasProf(dni);
   cargarConsentProf(dni);
@@ -2786,6 +2792,33 @@ async function blanquearClave(r, btn){
 }
 
 // ═══ MI CONSULTA DE HOY (PDF) ═══
+
+const ANT_HC_FILAS = [['Peso','Peso','kg'],['Altura','Altura','cm'],['IMC','IMC','kg/m²'],['Cintura','Cintura','cm'],['Cadera','Cadera','cm'],['Cuello','Cuello','cm'],['CintEst','Cintura/Estatura',''],['CintCad','Cintura/Cadera',''],['PctGrasa','% grasa','%'],['PctMusculo','% músculo','%'],['GrasaVisceral','Grasa visceral',''],['FueraPres','Fuera de presión','cm']];
+async function cargarAntropometriaHC(dni){
+  const cont = document.getElementById('antHCPaciente'); if(!cont) return;
+  cont.innerHTML = '<div class="vacio">Cargando...</div>';
+  try{
+    const { data, error } = await sb.from('paciente_tablas').select('datos').eq('dni_paciente', dni).eq('tipo', 'ant').maybeSingle();
+    if(error) throw error;
+    let ant = null; try{ ant = data && data.datos ? (typeof data.datos === 'string' ? JSON.parse(data.datos) : data.datos) : null; }catch(e){}
+    if(!ant || !ant.columnas || !ant.filas){ cont.innerHTML = '<div class="vacio">Todavía no hay antropometría cargada en la HC.</div>'; return; }
+    const val = (fi, ci) => { const v = (ant.filas[fi] || [])[ci]; const n = parseFloat(v); return (v != null && v !== '' && !isNaN(n)) ? n : null; };
+    const g = (k, ci) => val(ANT_HC_FILAS.findIndex(f => f[0] === k), ci);
+    const calc = (k, ci) => { let v = g(k, ci); if(v != null) return v;
+      const pe = g('Peso', ci), al = g('Altura', ci), ct = g('Cintura', ci), cd = g('Cadera', ci);
+      if(k === 'IMC' && pe && al) return Math.round(pe / Math.pow(al / 100, 2) * 100) / 100;
+      if(k === 'CintEst' && ct && al) return Math.round(ct / al * 100) / 100;
+      if(k === 'CintCad' && ct && cd) return Math.round(ct / cd * 100) / 100;
+      return null; };
+    const cols = ant.columnas.map((_, i) => i).filter(ci => ANT_HC_FILAS.some(f => calc(f[0], ci) != null)).slice(-8);
+    const filas = ANT_HC_FILAS.filter(f => cols.some(ci => calc(f[0], ci) != null));
+    if(!cols.length){ cont.innerHTML = '<div class="vacio">Todavía no hay antropometría cargada en la HC.</div>'; return; }
+    const fF = iso => { try{ return new Date(iso + 'T12:00:00').toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit', year:'2-digit' }); }catch(e){ return iso; } };
+    cont.innerHTML = '<div style="overflow-x:auto;"><table class="evolucion"><thead><tr><th>Parámetro</th>' + cols.map(ci => '<th>' + fF(ant.columnas[ci]) + '</th>').join('') + '</tr></thead><tbody>' +
+      filas.map(f => '<tr><td style="text-align:left;font-weight:700;">' + f[1] + '</td>' + cols.map(ci => { const v = calc(f[0], ci); return '<td>' + (v != null ? v + (f[2] ? ' ' + f[2] : '') : '—') + '</td>'; }).join('') + '</tr>').join('') +
+      '</tbody></table></div><p style="font-size:.74rem;color:var(--texto-suave);margin:8px 0 0;">Viene de la historia clínica (URCyM). IMC y cocientes se calculan si no están cargados.</p>';
+  }catch(e){ console.warn('[ant HC]', e); cont.innerHTML = '<div class="vacio">No se pudo leer la antropometría de la HC.</div>'; }
+}
 async function cargarIndicacionesProf(dni){
   const cont = document.getElementById('listaIndic');
   document.getElementById('indTitulo').value = 'Mi consulta de hoy';
