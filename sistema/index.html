@@ -24643,7 +24643,28 @@ function openReprog(key){
 });
 // ── Handlers del modal cascada ────────────────────────────────────────────
 // ── Handlers modal extender franja ───────────────────────────────────────
+/* AppDipo: al agendar un turno a un paciente que usa la app, le llega un aviso al celular (si activó las notificaciones) */
+async function _appdipoAvisarTurno(pending){
+  try{
+    if(!pending || !window.sb) return;
+    var k = pending.newKey, t = turnos[k]; if(!t || t.extra || t.estado==='cancelado') return;
+    if(pending.oldKey && pending.oldKey===k) return;           // solo turno nuevo o cambio de día/hora
+    var kp = k.split('_'), ds = kp[0], hs = kp[1];
+    var hoy = new Date(); var hoyS = hoy.getFullYear()+'-'+String(hoy.getMonth()+1).padStart(2,'0')+'-'+String(hoy.getDate()).padStart(2,'0');
+    if(ds < hoyS) return;
+    var dni = t.dni_paciente; if(!dni && typeof _agPacienteDeTurno==='function'){ var pp=_agPacienteDeTurno(t); dni = pp && pp.dni; }
+    if(!dni) return;
+    var sess = await window.sb.auth.getSession(); var tok = sess && sess.data && sess.data.session ? sess.data.session : null; if(!tok) return;
+    var f = new Date(ds+'T12:00:00').toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'});
+    var prof = (typeof PROF_FULL!=='undefined' && PROF_FULL[t.prof]) ? ' con '+PROF_FULL[t.prof] : '';
+    var r = await fetch('https://qdjzetylyojfjdottjrk.supabase.co/functions/v1/enviar-push', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+tok.access_token },
+      body: JSON.stringify({ dni:String(dni), titulo:'Tu próximo turno', texto: f.charAt(0).toUpperCase()+f.slice(1)+' · '+hs+' hs'+prof }) });
+    var j = await r.json().catch(function(){ return {}; });
+    if(j && j.enviados>0){ var d=document.createElement('div'); d.textContent='📲 Le avisamos el turno al celular del paciente'; d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1F3A57;color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;z-index:99999;box-shadow:0 6px 18px rgba(0,0,0,.3)'; document.body.appendChild(d); setTimeout(function(){ d.remove(); },3500); }
+  }catch(e){ console.warn('[AppDipo aviso turno]', e); }
+}
 function _finalizeSave(pending){
+  try{ _appdipoAvisarTurno(pending); }catch(e){}
   // Close modal cleanly
   document.getElementById('ag-modal-bg').style.display='none';
   if(pending&&pending.freeTmEl){pending.freeTmEl.style.display='none';pending.freeTmEl.value='';}
