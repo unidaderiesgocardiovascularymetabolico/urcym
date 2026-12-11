@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-11-2330';</script>
+  <script>var URCYM_BUILD = '2026-12-12-0800';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -14101,6 +14101,7 @@ async function _enviarDocPorMail(opts) {
     if(opts.doc) fd.append('pdf', new File([opts.doc.output('blob')], opts.filename, { type: 'application/pdf' }));
     if(opts.materiales && opts.materiales.length) fd.append('materiales', opts.materiales.join(','));
     (opts.extras || []).forEach(function(f){ fd.append('extra', f, f.name); });
+    if(window._mailInfo){ fd.append('info', JSON.stringify(window._mailInfo)); window._mailInfo = null; }
     const r = await fetch('https://qdjzetylyojfjdottjrk.supabase.co/functions/v1/video-turnos', { method:'POST', body: fd });
     const j = await r.json().catch(function(){ return {}; });
     if(!r.ok) throw new Error(j.error || ('Error ' + r.status));
@@ -14136,7 +14137,7 @@ async function enviarMailIndicacionesEvol(conIndic) {
   const txt = indEl2 ? indEl2.innerText.trim() : '';
   const desdeMaterial = conIndic === false || !txt;   // sin indicaciones escritas: se manda solo material
   const email = await _mailPacienteAsegurado(p); if(!email) return;
-  const eleccion = await _modalEnviarMail({ email: email, que: txt ? 'las indicaciones (PDF)' : null, marcado: true }); if(!eleccion) return;
+  const eleccion = await _modalEnviarMail({ email: email, que: txt ? 'las indicaciones (PDF)' : null, marcado: true, indEl: indEl2, p: p }); if(!eleccion) return;
   if(!eleccion.incluirDoc) {
     _enviarDocPorMail({ tipo:'material', p:p, texto:'', doc:null, filename:'', materiales: eleccion.materiales, extras: eleccion.extras, resumen: eleccion.resumen,
       btn: document.querySelector('button[onclick="enviarMailIndicacionesEvol()"]') });
@@ -14166,7 +14167,7 @@ async function enviarPorMail(tipo) {
     if(!t) { alert('Escribí la receta.'); return; }
   }
   const email = await _mailPacienteAsegurado(p); if(!email) return;
-  const eleccion = await _modalEnviarMail({ email: email, que: tipo === 'receta' ? 'la receta (PDF)' : 'las indicaciones (PDF)' }); if(!eleccion) return;
+  const eleccion = await _modalEnviarMail({ email: email, que: tipo === 'receta' ? 'la receta (PDF)' : 'las indicaciones (PDF)', indEl: tipo === 'receta' ? null : el, p: p, tipo: tipo }); if(!eleccion) return;
   const btn = document.querySelector('button[onclick="enviarPorMail(\'' + tipo + '\')"]');
   if(!eleccion.incluirDoc) { _enviarDocPorMail({ tipo:'material', p:p, texto:'', doc:null, filename:'', materiales: eleccion.materiales, extras: eleccion.extras, resumen: eleccion.resumen, btn:btn }); return; }
   generarPDF(tipo, function(doc, filename) {
@@ -14239,7 +14240,9 @@ function _htmlListaMateriales(lista, conCheck) {
         return '<label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #e5e7eb;border-radius:9px;margin:0 0 5px;font-size:13.5px;text-transform:none;letter-spacing:0;font-weight:500;color:#1f2937;cursor:pointer;">'
           + (conCheck ? '<input type="checkbox" class="ui-mat" value="' + _esc(m.id) + '" style="width:16px;height:16px;accent-color:var(--teal);">'
             : '<input type="checkbox" class="ui-mat-sel" value="' + _esc(m.id) + '" data-cat="' + _esc(m.categoria || 'General') + '" style="width:16px;height:16px;accent-color:var(--teal);">')
-          + '<span style="flex:1;">' + _esc(m.nombre) + ' <span style="color:#94a3b8;font-size:11.5px;">' + kb + '</span></span>'
+          + '<span style="flex:1;">' + _esc(m.nombre) + ' <span style="color:#94a3b8;font-size:11.5px;">' + kb + '</span>'
+          + (m.descripcion ? '<span style="display:block;font-size:11.5px;color:#64748b;font-weight:400;margin-top:1px;">' + _esc(m.descripcion) + '</span>'
+            : (conCheck ? '' : '<span style="display:block;font-size:11px;color:#b45309;font-weight:500;margin-top:1px;">⚠ Sin explicación para el paciente: tocá ✏️ para agregarla</span>')) + '</span>'
           + (conCheck ? '' : '<button type="button" class="ui-mat-ren" data-id="' + _esc(m.id) + '" style="border:1px solid #e5e7eb;background:#fff;border-radius:7px;padding:3px 8px;cursor:pointer;font-size:12px;">✏️</button>'
             + '<button type="button" class="ui-mat-bor" data-id="' + _esc(m.id) + '" style="border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:7px;padding:3px 8px;cursor:pointer;font-size:12px;">🗑</button>')
           + '</label>';
@@ -14269,6 +14272,7 @@ function _modalEnviarMail(o) {
       + '<button type="button" class="ui-extra-btn" style="padding:7px 13px;border-radius:9px;border:1.5px dashed #b6c3d3;background:#fff;cursor:pointer;font-size:12.5px;color:#334155;">📎 Elegir archivo…</button>'
       + '<div class="ui-prog" style="font-size:12.5px;color:#0f766e;margin-top:8px;"></div>'
       + '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;"><button type="button" class="ui-no" style="padding:8px 14px;border-radius:9px;border:1.5px solid #e5e7eb;background:#fff;cursor:pointer;">Cancelar</button>'
+      + '<button type="button" class="ui-prev" style="padding:8px 14px;border-radius:9px;border:1.5px solid #99d6d7;background:#f0fbfb;color:#0f766e;font-weight:700;cursor:pointer;margin-right:auto;">👁 Vista previa</button>'
       + '<button type="button" class="ui-si" style="padding:8px 18px;border-radius:9px;border:none;background:var(--teal);color:#fff;font-weight:700;cursor:pointer;">Enviar</button></div>');
     let listo = false;
     const fin = function(v){ if(listo) return; listo = true; m.cerrar(); resolve(v); };
@@ -14289,6 +14293,13 @@ function _modalEnviarMail(o) {
     inpExtra.onchange = function(){ Array.prototype.forEach.call(inpExtra.files || [], function(f){ adjuntosCompu.push(f); }); inpExtra.value = ''; pintarAdj(); };
     m.bg.querySelector('.ui-x').onclick = function(){ fin(null); };
     m.box.querySelector('.ui-no').onclick = function(){ fin(null); };
+    m.box.querySelector('.ui-prev').onclick = function(){
+      const ids = Array.prototype.map.call(m.box.querySelectorAll('.ui-mat:checked'), function(c){ return c.value; });
+      const cDoc = m.box.querySelector('.ui-doc');
+      _vistaPreviaMail(o, { incluirDoc: !!(cDoc && cDoc.checked), infs: Array.prototype.map.call(m.box.querySelectorAll('.ui-inf:checked'), function(c){ return c.value; }),
+        mats: ids.map(function(id){ return lista.find(function(x){ return x.id === id; }); }).filter(Boolean), archivos: adjuntosCompu.slice(),
+        docs: window._docsMailElegidos ? window._docsMailElegidos(m.box) : [] });
+    };
     m.box.querySelector('.ui-si').onclick = async function(){
       const ids = Array.prototype.map.call(m.box.querySelectorAll('.ui-mat:checked'), function(c){ return c.value; });
       const archivos = adjuntosCompu.slice();
@@ -14318,6 +14329,12 @@ function _modalEnviarMail(o) {
       docsL.forEach(function(x){ resumen.push(x.tipo); });
       archivos.forEach(function(f){ resumen.push('Archivo: ' + f.name); });
       window._docsMailPendientes = { dni: pacienteActual && pacienteActual.dni, ids: docsL.map(function(x){ return x.id; }) };
+      // Qué va a encontrar el paciente en cada cosa + "Lo más importante" si va el cronograma
+      const info = { desc: {}, tit: {} };
+      const TIT = _TIT_INF_MAIL;
+      infs.forEach(function(k){ const d = _INFORMES_MAIL.find(function(x){ return x.k === k; }); if(!d) return; if(d.desc) info.desc[d.archivo + '_'] = d.desc; if(TIT[k]) info.tit[d.archivo + '_'] = TIT[k]; });
+      if(infs.indexOf('adip') >= 0){ try { const dd = _destacadoCronograma(_INFORMES_MAIL._adipTrat); if(dd) info.destacado = dd; } catch(e){} }
+      window._mailInfo = info;
       fin({ incluirDoc: incluirDoc, materiales: ids, extras: extras, resumen: resumen });
     };
     const bNueva = m.box.querySelector('.ui-docl-nueva');
@@ -14331,6 +14348,70 @@ function _modalEnviarMail(o) {
       });
     };
   });
+}
+const _TIT_INF_MAIL = { adip:'Tu cronograma de tratamiento', lip:'Tu riesgo cardiovascular y lípidos', obe:'Tu evaluación', dbt:'Tu control de glucemia', hab:'Tus objetivos de alimentación y actividad física', ant:'Tus medidas', bia:'Tu composición corporal', mdpa:'Tu monitoreo de presión arterial' };
+// Vista previa del mail: lo mismo que arma la función de Supabase (recuadro + tarjetas + indicaciones)
+function _prevIcono(n){ const t = String(n).toLowerCase();
+  return /cronograma|adiposidad/.test(t) ? '🗓️' : /gu[ií]a/.test(t) ? '📘' : /medidas|antropometr|composici|bioimped|inbody/.test(t) ? '📏' : /pausa|ejercicio|actividad/.test(t) ? '🏃' : /dieta|alimenta|nutric/.test(t) ? '🥗' : /video/.test(t) ? '🎥' : /mdpa|presi[oó]n/.test(t) ? '🩺' : '📄'; }
+function _prevTarjetas(items){
+  if(!items.length) return '';
+  return '<p style="font-size:15px;margin:12px 0 2px;color:#1a2535"><b>📚 Lo que te mandamos</b></p><p style="font-size:13px;margin:0 0 10px;color:#6b7a86">Tocá <b>Abrir</b> para verlo en el celular, sin descargar nada (también va adjunto).</p>'
+    + items.map(function(d){ return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:0 0 8px;border:1px solid #dbe6f0;border-radius:10px;background:#f8fbfe"><tr>'
+      + '<td width="44" align="center" valign="top" style="font-size:24px;padding:12px 0 0 8px">' + _prevIcono(d.nombre) + '</td>'
+      + '<td style="padding:10px 8px;font-family:Helvetica,Arial,sans-serif"><div style="font-size:14.5px;font-weight:bold;color:#1a2535">' + _esc(d.nombre) + '</div>'
+      + (d.desc ? '<div style="font-size:13px;color:#475569;margin-top:3px;line-height:1.45">' + _esc(d.desc) + '</div>' : '<div style="font-size:12px;color:#b45309;margin-top:3px">⚠ sin explicación (agregala con ✏️ en la biblioteca)</div>') + '</td>'
+      + '<td width="90" align="right" valign="middle" style="padding:10px 12px 10px 0"><span style="display:inline-block;background:#3089ca;color:#fff;font-weight:bold;font-size:13px;padding:8px 14px;border-radius:8px;font-family:Helvetica,Arial,sans-serif">Abrir</span></td></tr></table>'; }).join('')
+    + '<p style="font-size:11.5px;color:#94a3b8;margin:4px 0 0">Los botones funcionan 30 días. Después, pedinos el material respondiendo este mail.</p>';
+}
+function _prevDestacado(d){
+  if(!d || !d.lineas || !d.lineas.length) return '';
+  return '<div style="background:#fffbea;border:2px solid #f5c542;border-radius:12px;padding:12px 16px;margin:0 0 14px;font-family:Helvetica,Arial,sans-serif;color:#3b2f0b"><div style="font-size:15.5px;font-weight:bold;margin-bottom:6px">📌 ' + _esc(d.titulo || 'Lo más importante') + '</div><table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
+    + d.lineas.map(function(l){ return '<tr><td width="28" valign="top" style="font-size:17px;padding:3px 0">' + _esc(l.ico || '•') + '</td><td style="padding:3px 0;font-size:14.5px;line-height:1.5">' + _esc(l.txt || '') + (l.link ? ' <span style="color:#1d4ed8;font-weight:bold;text-decoration:underline">' + _esc(l.link.txt || 'Abrir') + '</span>' : '') + '</td></tr>'; }).join('')
+    + '</table>' + (d.pie ? '<div style="font-size:12.5px;color:#7a5d00;margin-top:6px">' + _esc(d.pie) + '</div>' : '') + '</div>';
+}
+async function _vistaPreviaMail(o, sel){
+  const p = o.p || pacienteActual; if(!p) return;
+  const nombre = _esc(String(p.nombre || '').split(' ')[0]);
+  const fecha = new Date().toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit', year:'numeric' });
+  const items = [];
+  sel.infs.forEach(function(k){ const d = _INFORMES_MAIL.find(function(x){ return x.k === k; }); if(d) items.push({ nombre:_TIT_INF_MAIL[k] || d.nombre, desc:d.desc || '' }); });
+  sel.docs.forEach(function(x){ items.push({ nombre:x.tipo || 'Documento', desc:'' }); });
+  sel.mats.forEach(function(m){ items.push({ nombre:m.nombre, desc:m.descripcion || '' }); });
+  sel.archivos.forEach(function(f){ items.push({ nombre:f.name.replace(/\.(pdf|jpe?g|png|webp)$/i, ''), desc:'' }); });
+  let dest = null;
+  if(sel.infs.indexOf('adip') >= 0){ try { dest = _destacadoCronograma(await _adipTratParaMail(p)); } catch(e){} }
+  const conDoc = sel.incluirDoc && o.indEl && (o.indEl.innerText || o.indEl.value || '').trim();
+  const intro = conDoc ? 'Hola ' + nombre + ', te mandamos las indicaciones de tu consulta del ' + fecha + '. También van en el <b>PDF adjunto</b> para imprimir o guardar.'
+    : (sel.incluirDoc && o.tipo === 'receta') ? 'Hola ' + nombre + ', te mandamos tu <b>receta</b> en el PDF adjunto.' : 'Hola ' + nombre + ', te mandamos el material que conversamos en la consulta.';
+  const doc = conDoc ? _htmlMailIndicaciones(o.indEl, p, null) : '';
+  const html = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#f0f4f9;font-family:Helvetica,Arial,sans-serif;color:#24323f"><div style="max-width:600px;margin:0 auto;padding:22px 12px">'
+    + '<p style="font-size:15px;margin:0 0 14px">' + intro + '</p>' + _prevDestacado(dest)
+    + (items.length ? '<div style="background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:6px 18px 10px;margin-bottom:14px">' + _prevTarjetas(items) + '</div>' : '')
+    + doc + '<p style="font-size:12.5px;color:#6b7a86;margin:14px 0 0">Si tenés dudas, respondé este mail. Ante una urgencia llamá al 107 o acudí a la guardia más cercana.</p></div></body></html>';
+  const m = _uiModal('👁 Así le llega a ' + _esc((p.nombre || '') + ' ' + (p.apellido || '')), '<div style="font-size:12px;color:#64748b;margin-bottom:8px;">Los botones se ven pero acá no abren. Cerrá esta ventana para volver y enviar.</div><iframe class="ui-prev-fr" style="width:100%;height:68vh;border:1px solid #e3e8ef;border-radius:10px;background:#f0f4f9"></iframe>');
+  const caja = m.box.parentNode; caja.style.maxWidth = '720px';
+  m.box.querySelector('.ui-prev-fr').srcdoc = html;
+  m.bg.querySelector('.ui-x').onclick = function(){ m.cerrar(); };
+}
+// "📌 Lo más importante" arriba del mail cuando va el cronograma de obesidad: medicación, fechas, video y descuento
+function _destacadoCronograma(trat){
+  if(!trat || !trat.droga) return null;
+  const fmt = function(iso){ const d = new Date(iso + 'T12:00:00'); return ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'][d.getDay()] + ' ' + String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0'); };
+  const lineas = [];
+  lineas.push({ ico:'💉', txt:'Tu medicación: ' + trat.droga + (trat.dosis ? ' ' + trat.dosis : '') + ', una vez por semana, siempre el mismo día.' });
+  if(trat.fecha_inicio && trat.poner_fechas !== false){
+    const c = trat.fecha_control || (function(){ const d = new Date(trat.fecha_inicio + 'T12:00:00'); d.setDate(d.getDate() + 14); return d.toISOString().slice(0,10); })();
+    lineas.push({ ico:'📅', txt:'1ª aplicación (Día 1): ' + fmt(trat.fecha_inicio) + '. Control: a partir del ' + fmt(c) + ', antes de comprar la próxima caja. Pedí el turno con tiempo.' });
+  } else lineas.push({ ico:'📅', txt:'Tu Día 1 es el día que te apliques la primera dosis. El control es con la 3ª aplicación (Día 15), antes de comprar la próxima caja.' });
+  const prog = (typeof adipProgramaSugerido === 'function') ? adipProgramaSugerido(trat) : 'ambos';
+  const VID = { elea:'https://urcym.com.ar/como-aplicar-dutide-obetide.mp4', novo:'https://urcym.com.ar/como-aplicar-wegovy.mp4' };
+  if(prog === 'elea' || prog === 'novo') lineas.push({ ico:'🎥', txt:'Mirá el video antes de la primera aplicación:', link:{ url:VID[prog], txt:'Ver el video' } });
+  else if(prog === 'ambos') lineas.push({ ico:'🎥', txt:'Videos de cómo aplicarla: Dutide/Obetide', link:{ url:VID.elea, txt:'ver' } }, { ico:'🎥', txt:'Wegovy', link:{ url:VID.novo, txt:'ver' } });
+  if(prog === 'elea') lineas.push({ ico:'💳', txt:'Descuento del laboratorio ELEA: pedilo por WhatsApp al +54 9 11 7131-3106.', link:{ url:'https://wa.me/5491171313106', txt:'Escribir' } });
+  else if(prog === 'novo') lineas.push({ ico:'💳', txt:'Descuento del laboratorio Novo Nordisk: inscribite en Novo a la Par.', link:{ url:'https://novoalapar.com.ar/', txt:'Ir a la página' } });
+  else if(prog === 'tirze') lineas.push({ ico:'💳', txt:'Descuento del laboratorio ADIUM: inscribite en su programa.', link:{ url:'https://adiumpspconvoz.my.site.com/consentimiento/', txt:'Inscribirme' } });
+  else if(prog === 'ambos') lineas.push({ ico:'💳', txt:'En el cronograma tenés el programa de descuento de cada laboratorio: usá el de la medicación que te indicamos.' });
+  return { titulo:'Lo más importante de tu tratamiento', lineas:lineas, pie:'Todo está detallado en el cronograma (abajo): guardalo en el celular.' };
 }
 // ── Planillas e informes del paciente que se pueden mandar por mail ──
 // Reutiliza las mismas funciones de "Imprimir informe": se captura el HTML que abrirían en la
@@ -14359,9 +14440,8 @@ async function _adipCompletarDroga(trat, dni){
   } catch(e) {}
   return trat;
 }
-const _INFORMES_MAIL = [
-  { k:'adip', nombre:'Adiposidad · cronograma e indicaciones', archivo:'Adiposidad', fn: async function(){
-      const p = pacienteActual;
+// Tratamiento de adiposidad para el mail (el abierto, o el más reciente con la droga cargada)
+async function _adipTratParaMail(p){
       let trat = (adipPacDni === p.dni && adipTratamientos.length) ? adipTratamientos[adipIdx >= 0 ? adipIdx : 0] : null;
       if(!trat) {
         // el más reciente; si hay varios del mismo día, el que tiene la droga cargada
@@ -14373,15 +14453,22 @@ const _INFORMES_MAIL = [
           actividad_factor:x.actividad_factor||'sedentario', droga:x.droga||'', dosis:x.dosis||'', nota_informe:x.nota_informe||'' };
       }
       await _adipCompletarDroga(trat, p.dni);
+      return trat;
+}
+const _INFORMES_MAIL = [
+  { k:'adip', nombre:'Adiposidad · cronograma e indicaciones', archivo:'Adiposidad', desc:'Tu cronograma semana a semana: cuándo te aplicás cada dosis, cuándo es tu control, el programa de descuento del laboratorio y el video de cómo aplicarla.', fn: async function(){
+      const p = pacienteActual;
+      const trat = await _adipTratParaMail(p);
+      _INFORMES_MAIL._adipTrat = trat;   // para el recuadro "Lo más importante" del mail
       return _adipGenerarHTMLInforme(trat, false, Object.assign({}, ADIP_OPTS_DEFAULT, { programa: adipProgramaSugerido(trat), fechas: trat.poner_fechas !== false }));
     } },
-  { k:'lip', nombre:'Riesgo cardiovascular y lípidos', archivo:'Riesgo_cardiovascular', fn: function(){ return lipImprimirInforme({ general:true, antro:true, nutri:true, actividad:true }); } },
-  { k:'obe', nombre:'Obesidad', archivo:'Obesidad', fn: function(){ return obeImprimirInforme({ general:true, antro:true, nutri:true, actividad:true }); } },
-  { k:'dbt', nombre:'Diabetes', archivo:'Diabetes', fn: async function(){ if(typeof dbtIniciar === 'function') await dbtIniciar(pacienteActual.dni); return dbtImprimirInforme(); } },
-  { k:'hab', nombre:'Hábitos (alimentación y actividad)', archivo:'Habitos', fn: function(){ return imprimirInformeHabitos({ antro:true, nutri:true, actOms:true }); } },
-  { k:'ant', nombre:'Antropometría', archivo:'Antropometria', fn: function(){ return imprimirInformeAnt(); } },
-  { k:'bia', nombre:'Composición corporal (bioimpedancia)', archivo:'Composicion_corporal', fn: function(){ return imprimirInformeComposicion(); } },
-  { k:'mdpa', nombre:'MDPA (presión arterial)', archivo:'MDPA', disponible: function(){ return mdpaPacDni !== pacienteActual.dni || (mdpaEstudios && mdpaEstudios.length > 0); },
+  { k:'lip', desc:'Tu riesgo cardiovascular, tus valores de colesterol y las metas, con recomendaciones de alimentación y actividad física.', nombre:'Riesgo cardiovascular y lípidos', archivo:'Riesgo_cardiovascular', fn: function(){ return lipImprimirInforme({ general:true, antro:true, nutri:true, actividad:true }); } },
+  { k:'obe', desc:'Tu evaluación: medidas, metas y recomendaciones de alimentación y actividad física.', nombre:'Obesidad', archivo:'Obesidad', fn: function(){ return obeImprimirInforme({ general:true, antro:true, nutri:true, actividad:true }); } },
+  { k:'dbt', desc:'Tu control de la glucemia: valores, metas y recomendaciones.', nombre:'Diabetes', archivo:'Diabetes', fn: async function(){ if(typeof dbtIniciar === 'function') await dbtIniciar(pacienteActual.dni); return dbtImprimirInforme(); } },
+  { k:'hab', desc:'Tus objetivos de alimentación y actividad física, explicados paso a paso.', nombre:'Hábitos (alimentación y actividad)', archivo:'Habitos', fn: function(){ return imprimirInformeHabitos({ antro:true, nutri:true, actOms:true }); } },
+  { k:'ant', desc:'Tus medidas (peso, cintura, IMC) y cómo vienen cambiando de una consulta a otra.', nombre:'Antropometría', archivo:'Antropometria', fn: function(){ return imprimirInformeAnt(); } },
+  { k:'bia', desc:'Tu composición corporal: grasa, músculo y grasa visceral, comparados con tus mediciones anteriores.', nombre:'Composición corporal (bioimpedancia)', archivo:'Composicion_corporal', fn: function(){ return imprimirInformeComposicion(); } },
+  { k:'mdpa', desc:'Los resultados de tu monitoreo de presión arterial en casa y qué significan.', nombre:'MDPA (presión arterial)', archivo:'MDPA', disponible: function(){ return mdpaPacDni !== pacienteActual.dni || (mdpaEstudios && mdpaEstudios.length > 0); },
     fn: async function(){
       if(mdpaPacDni !== pacienteActual.dni && typeof mdpaIniciar === 'function') await mdpaIniciar(pacienteActual.dni);
       if(mdpaIdx >= 0) return mdpaImprimirInforme();
@@ -14462,6 +14549,7 @@ async function abrirMaterialesManager(alCambiar) {
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">'
     + '<input type="text" id="ui-mat-nom" placeholder="Nombre (ej.: Dieta hiposódica)" style="padding:8px 10px;border:1.5px solid #e5e7eb;border-radius:9px;font:inherit;font-size:13px;">'
     + '<input type="text" id="ui-mat-cat" list="ui-mat-cats" placeholder="Categoría (ej.: Dietas)" style="padding:8px 10px;border:1.5px solid #e5e7eb;border-radius:9px;font:inherit;font-size:13px;"><datalist id="ui-mat-cats"><option value="Dietas"><option value="Planillas"><option value="Guías"><option value="Adiposidad"><option value="Ejercicio"></datalist></div>'
+    + '<input type="text" id="ui-mat-desc" maxlength="300" placeholder="¿Qué va a encontrar el paciente? (ej.: Ejercicios de 5 minutos para hacer en el trabajo, con dibujos)" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1.5px solid #e5e7eb;border-radius:9px;font:inherit;font-size:13px;margin-bottom:8px;">'
     + '<div style="display:flex;gap:8px;align-items:center;"><input type="file" id="ui-mat-arch" accept="application/pdf,image/*" style="flex:1;font-size:12.5px;">'
     + '<button type="button" id="ui-mat-subir" style="padding:8px 14px;border-radius:9px;border:none;background:var(--teal);color:#fff;font-weight:700;cursor:pointer;">⬆ Subir</button></div>'
     + '<div id="ui-mat-err" style="color:#b91c1c;font-size:12.5px;margin-top:6px;"></div>'
@@ -14496,7 +14584,8 @@ async function abrirMaterialesManager(alCambiar) {
       e.preventDefault(); const it = l.find(function(x){ return x.id === b.dataset.id; }); if(!it) return;
       const nom = prompt('Nombre:', it.nombre); if(nom === null) return;
       const cat = prompt('Categoría:', it.categoria || 'General'); if(cat === null) return;
-      try { await _fnStaff({ accion:'staff_material_editar', id: it.id, nombre: nom, categoria: cat }); await pintar(); if(alCambiar) alCambiar(); } catch(err){ alert(err.message); }
+      const desc = prompt('¿Qué va a encontrar el paciente? (sale debajo del nombre en el mail)', it.descripcion || ''); if(desc === null) return;
+      try { await _fnStaff({ accion:'staff_material_editar', id: it.id, nombre: nom, categoria: cat, descripcion: desc }); await pintar(); if(alCambiar) alCambiar(); } catch(err){ alert(err.message); }
     }; });
   };
   m.box.querySelector('#ui-mat-mover').onclick = async function(){
@@ -14528,20 +14617,20 @@ async function abrirMaterialesManager(alCambiar) {
     const f = m.box.querySelector('#ui-mat-arch').files[0];
     if(!f) { err.textContent = 'Elegí un archivo.'; return; }
     const b = this; b.disabled = true; b.textContent = 'Subiendo…';
-    const nombreM = m.box.querySelector('#ui-mat-nom').value.trim() || f.name, catM = m.box.querySelector('#ui-mat-cat').value.trim() || 'General';
+    const nombreM = m.box.querySelector('#ui-mat-nom').value.trim() || f.name, catM = m.box.querySelector('#ui-mat-cat').value.trim() || 'General', descM = m.box.querySelector('#ui-mat-desc').value.trim();
     try {
       if(f.size > 50 * 1024 * 1024) throw new Error('El archivo pesa ' + (f.size/1048576).toFixed(0) + ' MB: el máximo es 50 MB. Probá comprimirlo (por ejemplo en ilovepdf.com → Comprimir PDF).');
       if(f.size <= 9 * 1024 * 1024) {
-        await _fnStaff({ accion:'staff_material_subir', nombre: nombreM, categoria: catM }, f);
+        await _fnStaff({ accion:'staff_material_subir', nombre: nombreM, categoria: catM, descripcion: descM }, f);
       } else {
         // Grande: se sube directo a Storage con un permiso firmado
         const prep = await _fnStaff({ accion:'staff_material_preparar', archivo: f.name, tipo: f.type || '', size: String(f.size) });
         b.textContent = 'Subiendo ' + (f.size/1048576).toFixed(0) + ' MB…';
         const up = await fetch(prep.upload_url, { method:'PUT', headers: { 'Content-Type': f.type || 'application/octet-stream', 'x-upsert': 'true' }, body: f });
         if(!up.ok) throw new Error('No se pudo subir el archivo (' + up.status + ')');
-        await _fnStaff({ accion:'staff_material_registrar', id: prep.id, path: prep.path, nombre: nombreM, categoria: catM, archivo: f.name, tipo: f.type || '', size: String(f.size) });
+        await _fnStaff({ accion:'staff_material_registrar', id: prep.id, path: prep.path, nombre: nombreM, categoria: catM, archivo: f.name, tipo: f.type || '', size: String(f.size), descripcion: descM });
       }
-      m.box.querySelector('#ui-mat-arch').value = ''; m.box.querySelector('#ui-mat-nom').value = '';
+      m.box.querySelector('#ui-mat-arch').value = ''; m.box.querySelector('#ui-mat-nom').value = ''; m.box.querySelector('#ui-mat-desc').value = '';
       await pintar(); if(alCambiar) alCambiar();
     } catch(e2) { err.textContent = e2.message; }
     b.disabled = false; b.textContent = '⬆ Subir';
