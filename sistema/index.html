@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-10-2030';</script>
+  <script>var URCYM_BUILD = '2026-12-11-2330';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -1736,7 +1736,9 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
     <div class="nav-tab" id="nav-tab-cierre" style="display:none" onclick="showPage('cierre')">💰 Cierre</div>
     <div class="nav-tab" id="nav-tab-plantillas" style="display:none" onclick="showPage('plantillas')">📋 Plantillas</div>
     <div class="nav-tab" id="nav-tab-online" style="display:none" onclick="window.vidAbrirPanel&&vidAbrirPanel(window._vidHayConsultas?'con':'')" title="Recetas y consultas online">🌐 Online<span class="on-n" style="display:none">0</span></div>
+    <div class="nav-tab" id="nav-tab-recetas" style="display:none" onclick="window.rsAbrir&&rsAbrir()" title="Recetas solicitadas">💊 Recetas<span class="rs-nav-n" style="display:none">0</span></div>
     <div class="nav-tab" id="nav-tab-pend" style="display:none" onclick="_menuPendientes(event)" title="Recetas, consultas y comprobantes pendientes"><span class="np-pill">🔔 <span class="np-n">0</span> <span class="np-txt">pendientes</span></span></div>
+    <div class="nav-tab" id="nav-tab-appdipo" style="display:none" onclick="abrirAppDipo()">📱 AppDipo</div>
   </div>
   <div class="content">
 
@@ -2574,6 +2576,12 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
     </div>
 
     <!-- ── Página GESTIÓN PROFESIONAL (solo admin) ── -->
+    <!-- APPDIPO (panel profesional embebido; ver script "AppDipo integrado" al final) -->
+    <div class="page" id="page-appdipo" style="padding:0">
+      <div id="appdipoWrap"></div>
+      <div id="appdipoAyuda" style="display:none;max-width:560px;margin:40px auto;padding:20px;border:1.5px solid var(--border);border-radius:14px;background:#fff;font-size:14px;line-height:1.5"></div>
+    </div>
+
     <div class="page" id="page-gestion" style="padding:28px;">
       <style>
         .gp-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
@@ -3561,6 +3569,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
           <button class="btn-previas" onclick="abrirCargaDiferida()" title="Escribir ahora una consulta que ya hiciste: queda la fecha y hora reales de carga y a qué consulta corresponde">🕓 Carga diferida</button>
           <button class="btn-previas" onclick="abrirCargaEvolucionHistorica()">📅 Cargar evolución histórica</button>
           <button class="btn-previas" onclick="abrirPrevias()">📋 Previas</button>
+          <button class="btn-previas" id="evol_appdipo_btn" onclick="abrirAppDipo(pacienteActual && pacienteActual.dni)" style="display:none" title="Seguimiento en AppDipo">📱 AppDipo<span id="evol_appdipo_txt" style="font-weight:500;margin-left:6px"></span></button>
           <button class="btn-previas" onclick="abrirAuditoria()" title="Quién cambió qué y cuándo">🕘 Cambios</button>
           <!-- Próxima consulta -->
           <div style="display:flex;align-items:center;gap:6px;background:#f0f4f9;border:1.5px solid var(--border);border-radius:12px;padding:6px 12px">
@@ -3776,6 +3785,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
               </select>
               <button class="btn btn-teal" onclick="generarPDFIndicacionesEvol()" style="width:auto;margin:0;padding:7px 16px;font-size:12px">⬇ PDF</button>
               <button class="btn" onclick="enviarMailIndicacionesEvol()" title="Indicaciones en PDF, planillas, dietas o guías: elegís todo en la misma ventana" style="width:auto;margin:0;padding:7px 16px;font-size:12px;background:var(--gray);border:1.5px solid var(--border);color:var(--text)">✉ Enviar por mail (indicaciones y material)</button>
+              <button class="btn appdipo-envio" onclick="enviarIndicacionesApp('evol')" title="Manda el PDF de estas indicaciones a la app del paciente (Mi consulta de hoy)" style="width:auto;margin:0;padding:7px 16px;font-size:12px;background:#E8F4FB;border:1.5px solid #3089CA;color:#2770A8;display:none">📲 Enviar a la app</button>
             </div>
           </div>
 
@@ -5414,6 +5424,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
       <button class="btn btn-secondary" style="flex:1;min-width:120px" onclick="cerrarModalIndicaciones()">Cancelar</button>
       <button class="btn btn-teal" style="flex:1;min-width:120px" onclick="generarPDF('indicaciones')">📄 Descargar PDF</button>
       <button class="btn" style="flex:1;min-width:120px;background:#00b894" onclick="enviarPorMail('indicaciones')">✉️ Enviar por mail</button>
+      <button class="btn appdipo-envio" style="flex:1;min-width:120px;background:#3089CA;display:none" onclick="enviarIndicacionesApp('modal')">📲 Enviar a la app</button>
     </div>
   </div>
 </div>
@@ -7642,6 +7653,7 @@ function _entrarAlSistema() {
     var navPacientes = document.getElementById('nav-tab-pacientes');
     var navCierre = document.getElementById('nav-tab-cierre');
     ['nav-tab-plantillas','nav-tab-online'].forEach(function(id){ var x = document.getElementById(id); if(x) x.style.display = (currentUser.secretaria || currentUser.readonly) ? 'none' : ''; });
+    var _ntr = document.getElementById('nav-tab-recetas'); if(_ntr) _ntr.style.display = currentUser.readonly ? 'none' : '';   // Delfina también usa Recetas
     if(window._navOnlineContar) setTimeout(window._navOnlineContar, 1500);
     try { if(window._agMotivosPintar) window._agMotivosPintar(); } catch(e){}
     try { var _ft = document.getElementById('fin-titulo-pag'); if(_ft && currentUser.propia) _ft.textContent = '💰 Mis finanzas'; } catch(e){}
@@ -7676,6 +7688,7 @@ function _entrarAlSistema() {
       if(navFinanzas) navFinanzas.style.display = '';
       if(navMisPacientes) navMisPacientes.style.display = 'none';
       if(navGestion) navGestion.style.display = currentUser.readonly ? 'none' : '';   // el invitado no ve Gestión
+      var navAD = document.getElementById('nav-tab-appdipo'); if(navAD) navAD.style.display = currentUser.readonly ? 'none' : '';
       if(navInvestigacion) navInvestigacion.style.display = '';
       if(navPacientes) navPacientes.style.display = '';
       // Cierre: blindado para el invitado (ni lo ve)
@@ -9357,7 +9370,7 @@ function _pdfHeaderOtro(doc, u, PW, ML) {
 /*  PIE "OTRO" (color por profesional, texto blanco/gris) */
 /* ─────────────────────────────────────────────────── */
 function _pdfFooterOtro(doc, u, PW, PH, direccion) {
-  const FH = direccion ? 24 : 18, FY = PH - FH;
+  const FH = direccion ? 28 : 18, FY = PH - FH;
   const profColor = _colorProfesionalOtro(u);
   const profColorDark = [Math.max(0, profColor[0]-18), Math.max(0, profColor[1]-10), Math.max(0, profColor[2]-8)];
   const profColorAccent = [Math.min(255, profColor[0]+45), Math.min(255, profColor[1]+35), Math.min(255, profColor[2]+55)];
@@ -9400,10 +9413,10 @@ function _pdfFooterOtro(doc, u, PW, PH, direccion) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(6.8);
     doc.setTextColor(...BLANCO_SEMI);
     const linea1 = direccion.nombre + (direccion.subtitulo ? ' · ' + direccion.subtitulo : '');
-    doc.text(linea1, PW / 2, FY + 18.5, { align: 'center' });
+    doc.text(linea1, PW / 2, FY + 19, { align: 'center' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8);
     doc.setTextColor(...BLANCO_TENUE);
-    doc.text(direccion.direccion, PW / 2, FY + 22.2, { align: 'center' });
+    doc.text(direccion.direccion, PW / 2, FY + 23.2, { align: 'center' });
   }
 }
 /* ─────────────────────────────────────────────────── */
@@ -9653,7 +9666,7 @@ function generarPDF(tipo, alListo) {
 
   // Dirección para el pie (solo aplica a "Indicaciones")
   const direccionPie = (tipo === 'indicaciones') ? _pieDireccionSeleccionada('ind_direccion') : null;
-  const footerHPie = direccionPie ? 24 : 18;
+  const footerHPie = direccionPie ? 28 : 18;
 
   const headerEndY = usarOtro ? _pdfHeaderOtro(doc, u, PW, ML) : _pdfHeader(doc, u, PW, ML);
   const hoy = new Date().toLocaleDateString('es-AR',
@@ -13836,7 +13849,26 @@ function _indicacionesPendientesDeVolcar() {
   const indEl = document.getElementById('evol_indicaciones_editor');
   const txt = indEl ? indEl.innerHTML.trim() : '';
   if(!txt || txt === '<br>') return false;
+  const ed = document.getElementById('evol_editor');
+  if(ed && !ed.querySelector('.bloque-indicaciones')) return true;   // la evolución en curso no las tiene (aunque se hayan volcado en una anterior)
   return txt !== _indicacionesVolcadasHTML;
+}
+
+// ¿Está abierta la evolución de ese paciente (para volcar ahí)?
+function _evolAbiertaDe(p){
+  const pag = document.getElementById('page-evolucion');
+  return !!(p && pacienteActual && String(pacienteActual.dni) === String(p.dni) && pag && pag.classList.contains('active') && document.getElementById('evol_editor'));
+}
+// Si se mandaron indicaciones por mail y no hay evolución abierta de ese paciente, quedan en la HC como nota
+async function _guardarIndicacionesEnHC(p, html, email){
+  if(!p || !html) return;
+  if(!confirm('Las indicaciones se mandaron, pero no quedaron en la historia clínica de ' + (p.apellido ? p.apellido + ', ' : '') + (p.nombre || '') + ' (no estaba abierta su evolución).\n\n¿Las guardo ahora en la HC como nota?')) return;
+  const hora = new Date().toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false });
+  const cont = '<div class="bloque-indicaciones" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border:1px solid #d5e8d4;padding:8px 10px;border-radius:6px;margin-bottom:10px;line-height:1.8"><strong>Indicaciones:</strong><br>' + html + '</div>'
+    + '<div class="bloque-mail-enviado" style="font-family:Arial,sans-serif;font-size:10pt;color:#1a2535;border-left:3px solid #4dbcbe;padding:6px 10px;margin:8px 0 10px;line-height:1.6"><strong>✉ Enviado por mail al paciente</strong> <span style="font-weight:400;font-size:8.5pt;color:#6b7a8d">(' + _esc(email || p.email || '') + ' · ' + hora + ' h)</span></div>';
+  const r = await sb.from('evoluciones').insert({ dni_paciente: p.dni, medico: currentUser.titulo + ' — ' + currentUser.mp, contenido_html: cont, fecha_hora: new Date().toISOString() });
+  if(r.error) alert('No se pudo guardar en la HC: ' + r.error.message + '\n\nCopiá las indicaciones a la próxima evolución para que no se pierdan.');
+  else alert('✓ Indicaciones guardadas en la historia clínica.');
 }
 
 // Si corresponde, pregunta si se quieren volcar las indicaciones a la
@@ -13878,7 +13910,7 @@ function _crearPDFIndicacionesEvol(txt, usarOtro) {
   const _firmaCheckEl = document.getElementById('evol_firma_ind_check');
   const _firmaKeyEvol = (_firmaCheckEl && _firmaCheckEl.checked) ? _firmaKeyBase : 'ninguna';
   const direccionPie = _pieDireccionSeleccionada('evol_ind_direccion');
-  const footerHPie = direccionPie ? 24 : 18;
+  const footerHPie = direccionPie ? 28 : 18;
 
   const _hdrY = _pdfHeaderOtro(doc, u, PW, ML);
   const _barEnd = _pdfPatientBar(doc, p, hoy, PW, ML, MR, _hdrY);
@@ -14115,7 +14147,9 @@ async function enviarMailIndicacionesEvol(conIndic) {
     let info; try { info = _crearPDFIndicacionesEvol(txt, true); } catch(e) { alert('No se pudo armar el PDF: ' + e.message); return; }
     let htmlDoc = ''; try { htmlDoc = _htmlMailIndicaciones(indEl2, p, _pieDireccionSeleccionada('evol_ind_direccion')); } catch(e) { console.warn('mail indicaciones html', e); }
     _enviarDocPorMail({ tipo:'indicaciones', p:p, texto:txt, htmlDoc: htmlDoc, doc:info.doc, filename:info.filename, btn:btn, materiales: eleccion.materiales, extras: eleccion.extras, resumen: eleccion.resumen,
-      alTerminar: function(){ _indicacionesPdfDescargado = true; _preguntarVolcarIndicacionesSiCorresponde(); } });
+      alTerminar: function(){ _indicacionesPdfDescargado = true;
+        if(_evolAbiertaDe(p)) _preguntarVolcarIndicacionesSiCorresponde();
+        else _guardarIndicacionesEnHC(p, indEl2 ? indEl2.innerHTML.trim() : '', p.email); } });
   });
 }
 // Botón "✉️ Enviar por mail" de los modales Receta e Indicaciones (desde la lista de pacientes)
@@ -14138,7 +14172,18 @@ async function enviarPorMail(tipo) {
   generarPDF(tipo, function(doc, filename) {
     let htmlDoc = '';
     if(tipo === 'indicaciones') { try { htmlDoc = _htmlMailIndicaciones(document.getElementById('ind_contenido'), p, _pieDireccionSeleccionada('ind_direccion')); } catch(e) { console.warn('mail indicaciones html', e); } }
-    _enviarDocPorMail({ tipo:tipo, p:p, texto:(tipo === 'indicaciones' ? texto : ''), htmlDoc: htmlDoc, doc:doc, filename:filename, btn:btn, materiales: eleccion.materiales, extras: eleccion.extras, resumen: eleccion.resumen });
+    _enviarDocPorMail({ tipo:tipo, p:p, texto:(tipo === 'indicaciones' ? texto : ''), htmlDoc: htmlDoc, doc:doc, filename:filename, btn:btn, materiales: eleccion.materiales, extras: eleccion.extras, resumen: eleccion.resumen,
+      alTerminar: tipo !== 'indicaciones' ? null : function(ok){
+        if(!ok) return;
+        const el = document.getElementById('ind_contenido'); const html = el ? (el.value !== undefined && el.tagName === 'TEXTAREA' ? _esc(el.value).replace(/\n/g, '<br>') : el.innerHTML.trim()) : '';
+        if(_evolAbiertaDe(p)){
+          if(confirm('Mandaste las indicaciones por mail.\n\n¿Volcarlas a la evolución?')){
+            const ed = document.getElementById('evol_editor'); const prev = ed.querySelector('.bloque-indicaciones'); if(prev) prev.remove();
+            const d = document.createElement('div'); d.innerHTML = '<div class="bloque-indicaciones" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border:1px solid #d5e8d4;padding:8px 10px;border-radius:6px;margin-bottom:10px;line-height:1.8"><strong>Indicaciones:</strong><br>' + html + '</div>';
+            ed.appendChild(d.firstChild); if(typeof _asegurarLineaLibreEvol === 'function') _asegurarLineaLibreEvol(ed); if(typeof marcarDirty === 'function') marcarDirty('evol');
+          }
+        } else _guardarIndicacionesEnHC(p, html, p.email);
+      } });
   });
 }
 // Botón "📚 Materiales": mandar solo material (planillas, dietas…) sin indicaciones
@@ -14386,8 +14431,9 @@ async function _htmlAPdfBlob(html) {
     await Promise.all(imgs.map(function(im){ return im.complete ? 0 : new Promise(function(ok){ im.onload = im.onerror = ok; setTimeout(ok, 4000); }); }));
     if(!ifr.contentWindow.html2pdf) await _cargarScript(_H2P_URL, ifr.contentWindow);
     const est = d.createElement('style');
-    est.textContent = 'html,body{background:#fff!important;} body{margin:0!important;} .no-print,.noprint,button{display:none!important;} *{-webkit-print-color-adjust:exact;print-color-adjust:exact;}';
+    est.textContent = 'html,body{background:#fff!important;} body{margin:0!important;} .no-print,.noprint,button{display:none!important;} *{-webkit-print-color-adjust:exact;print-color-adjust:exact;} body{padding-bottom:28px!important;}';
     d.head.appendChild(est);
+    ifr.style.height = (d.documentElement.scrollHeight + 80) + 'px'; await new Promise(function(ok){ setTimeout(ok, 150); });
     // Las opciones se arman dentro del iframe: html2pdf no reconoce arrays creados en otra ventana
     const conf = ifr.contentWindow.JSON.parse(JSON.stringify({
       margin: [8, 8, 10, 8], image: { type:'jpeg', quality:0.86 }, enableLinks: true,
@@ -24651,7 +24697,28 @@ function openReprog(key){
 });
 // ── Handlers del modal cascada ────────────────────────────────────────────
 // ── Handlers modal extender franja ───────────────────────────────────────
+/* AppDipo: al agendar un turno a un paciente que usa la app, le llega un aviso al celular (si activó las notificaciones) */
+async function _appdipoAvisarTurno(pending){
+  try{
+    if(!pending || !window.sb) return;
+    var k = pending.newKey, t = turnos[k]; if(!t || t.extra || t.estado==='cancelado') return;
+    if(pending.oldKey && pending.oldKey===k) return;           // solo turno nuevo o cambio de día/hora
+    var kp = k.split('_'), ds = kp[0], hs = kp[1];
+    var hoy = new Date(); var hoyS = hoy.getFullYear()+'-'+String(hoy.getMonth()+1).padStart(2,'0')+'-'+String(hoy.getDate()).padStart(2,'0');
+    if(ds < hoyS) return;
+    var dni = t.dni_paciente; if(!dni && typeof _agPacienteDeTurno==='function'){ var pp=_agPacienteDeTurno(t); dni = pp && pp.dni; }
+    if(!dni) return;
+    var sess = await window.sb.auth.getSession(); var tok = sess && sess.data && sess.data.session ? sess.data.session : null; if(!tok) return;
+    var f = new Date(ds+'T12:00:00').toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'});
+    var prof = (typeof PROF_FULL!=='undefined' && PROF_FULL[t.prof]) ? ' con '+PROF_FULL[t.prof] : '';
+    var r = await fetch('https://qdjzetylyojfjdottjrk.supabase.co/functions/v1/dynamic-service', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+tok.access_token },
+      body: JSON.stringify({ dni:String(dni), titulo:'Tu próximo turno', texto: f.charAt(0).toUpperCase()+f.slice(1)+' · '+hs+' hs'+prof }) });
+    var j = await r.json().catch(function(){ return {}; });
+    if(j && j.enviados>0){ var d=document.createElement('div'); d.textContent='📲 Le avisamos el turno al celular del paciente'; d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1F3A57;color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;z-index:99999;box-shadow:0 6px 18px rgba(0,0,0,.3)'; document.body.appendChild(d); setTimeout(function(){ d.remove(); },3500); }
+  }catch(e){ console.warn('[AppDipo aviso turno]', e); }
+}
 function _finalizeSave(pending){
+  try{ _appdipoAvisarTurno(pending); }catch(e){}
   // Close modal cleanly
   document.getElementById('ag-modal-bg').style.display='none';
   if(pending&&pending.freeTmEl){pending.freeTmEl.style.display='none';pending.freeTmEl.value='';}
@@ -32262,6 +32329,7 @@ window.cargarProxConsultas = cargarProxConsultas;
       var c=b.querySelector('.rs-count'); if(c) c.textContent=n;
     }
     var np=$r('rs-n-pend'); if(np) np.textContent=n;
+    var nn=document.querySelector('#nav-tab-recetas .rs-nav-n'); if(nn){ nn.textContent=n; nn.style.display=n?'':'none'; }
     // Pestaña "Cierre": marca si hay recetas hechas sin cargar en un cierre
     var sinCerrar=lista.filter(function(r){return cerrable(r) && !r.cierre_fecha;}).length;
     var nav=document.getElementById('nav-tab-cierre');
@@ -35447,7 +35515,7 @@ function generarPDFDocLibre() {
   const inclFecha = document.getElementById('doclibre_fecha_check')?.checked !== false;
   const inclFirma = document.getElementById('doclibre_firma_check')?.checked === true;
   const direccionPie = _pieDireccionSeleccionada('doclibre_direccion');
-  const footerHPie = direccionPie ? 24 : 18;
+  const footerHPie = direccionPie ? 28 : 18;
 
   _getLogoPNG(function() {
     const { jsPDF } = window.jspdf;
@@ -35892,6 +35960,7 @@ button.conf{background:#dc2626!important;color:#fff!important;font-weight:700}
 .phcp-ed-acc{display:flex;gap:8px;align-items:center;justify-content:flex-end}
 .phcp-hint{flex:1;font-size:11.5px;color:#94a3b8}
 .phc-sec-tit{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--text-soft);margin:12px 2px 6px}
+#nav-tab-recetas .rs-nav-n{background:#f59e0b;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px;margin-left:5px}
 #nav-tab-online .on-n{background:#7B3FC4;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px;margin-left:5px}
 </style>
 
@@ -37709,13 +37778,20 @@ textarea.nota-chica{min-height:34px;resize:vertical;line-height:1.4}
     } else pintar('fib4', null, 'falta ' + [!ast && 'AST', !alt && 'ALT', !pl && 'plaq.'].filter(Boolean).join(', ') || '');
   }
   window.actualizarScoresHeader = calcular;
+  document.addEventListener('input', function(ev){ var t = ev.target; if(t && (t.id === 'prev_tas' || t.id === 'prev_egfr') && ev.isTrusted) t.dataset.manual = t.value ? '1' : ''; }, true);
   var firma = '';
   setInterval(function(){
     try {
       var p = (typeof pacienteActual !== 'undefined' && pacienteActual) ? pacienteActual.dni : '';
       var snap = (typeof evolClinicaSnapshot !== 'undefined' && evolClinicaSnapshot) ? (evolClinicaSnapshot.dni || '') + ':' + ((evolClinicaSnapshot.medicacion || []).length) + ':' + (evolClinicaSnapshot.clinica ? 1 : 0) : '';
-      var f = p + '|' + (typeof labDatos !== 'undefined' && labDatos ? JSON.stringify(labDatos.filas || []).length + ':' + (labDatos.columnas || []).length : '') + '|' + snap;
+      if(p !== window._prevUltP){ window._prevUltP = p; ['prev_tas','prev_egfr'].forEach(function(id){ var e = document.getElementById(id); if(e) delete e.dataset.manual; }); }
+      var _ta = ['evol_ta1s','evol_ta2s','evol_ta3s','evol_ta4s','evol_peso','evol_talla'].map(function(id){ var e = document.getElementById(id); return e ? e.value : ''; }).join(',');
+      var _th = (typeof _ultimaTAHist !== 'undefined' && _ultimaTAHist) ? _ultimaTAHist.dni + ':' + _ultimaTAHist.sis : '';
+      var f = p + '|' + (typeof labDatos !== 'undefined' && labDatos ? JSON.stringify(labDatos.filas || []).length + ':' + (labDatos.columnas || []).length : '') + '|' + snap + '|' + _ta + '|' + _th;
       if(f !== firma){
+        // la PA que se completó sola se vuelve a tomar (la de hoy reemplaza a la de la consulta anterior); si la escribiste a mano en la calculadora, se respeta
+        var _pt = document.getElementById('prev_tas'); if(_pt && !_pt.dataset.manual) _pt.value = '';
+        var _pe = document.getElementById('prev_egfr'); if(_pe && !_pe.dataset.manual) _pe.value = '';
         firma = f; calcular();
         // PREVENT: antes solo se calculaba al entrar a "Calculadoras"; ahora sale solo en el encabezado
         if(p && typeof precargarPREVENT === 'function' && document.getElementById('prev_edad')){
@@ -43641,8 +43717,10 @@ function copiarEditor(id, btn){
     await marcarViejos(lista);
     var chip = $('nav-borr'); if(chip) chip.remove(); var dd = $('borr-aviso'); if(dd) dd.remove();
     if(!lista.length) return;
-    chip = document.createElement('div'); chip.id = 'nav-borr'; chip.className = 'nav-tab';
-    var anc = $('nav-tab-cierre'); if(anc && anc.parentNode) anc.parentNode.insertBefore(chip, anc.nextSibling); else return;
+    chip = document.createElement('button'); chip.type = 'button'; chip.id = 'nav-borr';
+    // arriba a la derecha, junto a "por cerrar" (ya no como pestaña)
+    var anc = document.getElementById('ev48-pill') || document.getElementById('btn-cambiar-pwd');
+    if(anc && anc.parentNode) anc.parentNode.insertBefore(chip, anc); else { var nc = $('nav-tab-cierre'); if(nc && nc.parentNode) nc.parentNode.insertBefore(chip, nc.nextSibling); else return; }
     var el = document.createElement('div'); el.id = 'borr-aviso'; el.style.display = 'none'; document.body.appendChild(el);
     var verViejos = false;
     var f = function(ts){ if(!ts) return ''; var d = new Date(ts); return d.toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit' }) + ' ' + d.toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit' }); };
@@ -43651,9 +43729,9 @@ function copiarEditor(id, btn){
     function pintar(){
       var nuevos = lista.filter(function(x){ return !x.viejo; }), viejos = lista.filter(function(x){ return x.viejo; });
       if(!lista.length){ chip.remove(); el.remove(); return; }
-      chip.innerHTML = '📝 ' + (nuevos.length ? nuevos.length + ' sin guardar' : 'Borradores');
+      chip.innerHTML = '📝' + (nuevos.length ? ' ' + nuevos.length : '');
       chip.classList.toggle('nb-hay', nuevos.length > 0);
-      chip.title = 'Cargas que quedaron sin guardar porque se cerró el sistema o se cortó internet';
+      chip.title = (nuevos.length ? nuevos.length + (nuevos.length === 1 ? ' carga sin guardar' : ' cargas sin guardar') : 'Borradores') + ' — quedaron sin guardar porque se cerró el sistema o se cortó internet';
       el.innerHTML = '<div class="ba-s">Quedaron sin guardar porque se cerró el sistema o se cortó internet antes de elegir Guardar o No guardar.</div>'
         + (nuevos.length ? nuevos.map(fila).join('') : '<div class="ba-s" style="margin:6px 0">No hay cargas recientes pendientes.</div>')
         + (viejos.length ? '<div class="ba-v"><button type="button" class="ba-vt">' + (verViejos ? '▾' : '▸') + ' Probablemente ya guardados (' + viejos.length + ')</button>'
@@ -43721,9 +43799,9 @@ function copiarEditor(id, btn){
 })();
 </script>
 <style>
-#nav-borr{color:#a16207 !important;font-size:12.5px}
-#nav-borr.nb-hay{color:#b45309 !important;font-weight:700}
-#nav-borr.nb-hay::after{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#f59e0b;margin-left:6px;vertical-align:middle}
+#nav-borr{border:1.5px solid #fde68a;background:#fffbeb;color:#a16207;border-radius:999px;padding:5px 11px;font:600 12px/1.2 var(--font-main);cursor:pointer;margin-right:2px;white-space:nowrap}
+#nav-borr.nb-hay{border-color:#f59e0b;color:#b45309;font-weight:700}
+#nav-borr:hover{background:#fef3c7}
 #borr-aviso{position:fixed;z-index:9600;width:min(380px,calc(100vw - 24px));max-height:65vh;overflow:auto;background:#fff;border:1px solid #fde68a;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.16);padding:10px 12px;font-family:var(--font-main);color:#78350f}
 #borr-aviso .ba-s{font-size:11.5px;color:#a16207;margin:0 0 4px}
 #borr-aviso .ba-it{display:flex;align-items:center;gap:6px;border-top:1px solid #fef3c7;padding:6px 2px}
@@ -48882,5 +48960,320 @@ document.addEventListener('click', async function(e){
 </script>
 <style>button.rec-addtel{border:1px dashed #cbd5e1;background:#fff;border-radius:8px;padding:4px 8px;cursor:pointer;color:#64748b;font:italic 12px var(--font-main)}button.rec-addtel:hover{border-color:#16a34a;color:#16a34a}a.rec-env{text-decoration:none}</style>
 <style>#ag-pac-datos .apd-falta{background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:6px 10px;font-size:12px;margin-bottom:6px;line-height:1.4}</style>
+<script>
+// ═══ AppDipo integrado ═══ (código nuevo, no modifica nada existente; todo va en try/catch)
+(function(){
+  // El panel de AppDipo vive en el mismo dominio, en la carpeta "appdipo" junto a este index.html
+  var APPDIPO_URL = 'appdipo/index.html';
+  var frame = null, pendiente = null;
+
+  function ayuda(){
+    var a = document.getElementById('appdipoAyuda'); if(!a) return;
+    a.style.display = 'block';
+    a.innerHTML = '<b>No se pudo cargar el panel de AppDipo.</b><br>Subí el archivo del panel profesional como <code>' + APPDIPO_URL + '</code> (carpeta <code>appdipo</code>, al lado del index.html de URCyM) y recargá.';
+  }
+  function abrirPaciente(dni, seccion){
+    try{ frame.contentWindow.appdipoAbrirPaciente(String(dni), seccion); }catch(e){ console.error('[AppDipo]', e); }
+  }
+  var pendienteSec = null;
+  window.abrirAppDipo = function(dni, seccion){
+    try{
+      showPage('appdipo');
+      var t = document.getElementById('nav-tab-appdipo'); if(t) t.classList.add('active');
+      var wrap = document.getElementById('appdipoWrap');
+      if(!frame){
+        frame = document.createElement('iframe');
+        frame.id = 'appdipoFrame';
+        frame.style.cssText = 'width:100%;height:calc(100vh - 118px);border:0;background:#fff';
+        frame.addEventListener('load', function(){
+          frame._listo = true;
+          try{ if(!frame.contentDocument || !frame.contentDocument.getElementById('vista-login')) ayuda(); }catch(e){ ayuda(); }
+          if(pendiente){ var d = pendiente; pendiente = null; abrirPaciente(d, pendienteSec); pendienteSec = null; }
+        });
+        if(dni){ pendiente = dni; pendienteSec = seccion || null; }
+        frame.src = APPDIPO_URL;
+        wrap.appendChild(frame);
+      } else if(dni){
+        if(frame._listo) abrirPaciente(dni, seccion); else { pendiente = dni; pendienteSec = seccion || null; }
+      }
+    }catch(e){ console.error('[AppDipo]', e); alert('No se pudo abrir AppDipo'); }
+  };
+
+  // Resumen del paciente en la barra de la evolución
+  window.appdipoChipEvolucion = async function(dni){
+    var btn = document.getElementById('evol_appdipo_btn'), txt = document.getElementById('evol_appdipo_txt');
+    if(!btn) return;
+    var nav = document.getElementById('nav-tab-appdipo');
+    if(!nav || nav.style.display === 'none'){ btn.style.display = 'none'; return; }   // solo para quienes ven AppDipo
+    btn.style.display = ''; txt.textContent = ''; btn.style.borderColor = ''; btn.title = 'Seguimiento en AppDipo';
+    try{
+      var r = await window.sb.from('appdipo_resumen_urcym').select('*').eq('dni', String(dni)).maybeSingle();
+      if(r.error || !r.data){ txt.textContent = '· no activo'; return; }
+      var d = r.data, partes = [];
+      if(d.semana_tratamiento) partes.push('sem ' + d.semana_tratamiento);
+      if(d.animo_prom_14d != null) partes.push('ánimo ' + String(d.animo_prom_14d).replace('.', ','));
+      partes.push(d.dias_habitos_7d + '/7 d');
+      if(d.dudas_sin_leer > 0) partes.push('❓' + d.dudas_sin_leer);
+      if(d.alerta_checkin_21d){ partes.push('⚠'); btn.style.borderColor = '#E25247'; }
+      txt.textContent = '· ' + partes.join(' · ');
+      btn.title = 'AppDipo: semana de tratamiento, ánimo promedio 14 d, días con hábitos en 7 d, dudas sin leer y alerta del check-in';
+    }catch(e){ console.warn('[AppDipo chip]', e); }
+  };
+  // ── 📲 Enviar a la app del paciente (Mi consulta de hoy) ──
+  // Los botones solo se ven para quienes tienen AppDipo habilitado
+  function _appdipoMostrarEnvios(){
+    var nav = document.getElementById('nav-tab-appdipo'), ver = !!nav && nav.style.display !== 'none';
+    document.querySelectorAll('.appdipo-envio').forEach(function(b){ b.style.display = ver ? '' : 'none'; });
+  }
+  setInterval(_appdipoMostrarEnvios, 1500);
+  window.enviarIndicacionesApp = async function(origen){
+    var p = (typeof pacienteActual !== "undefined") ? pacienteActual : null; if(!p){ alert("Abrí primero un paciente."); return; }
+    var el = origen === 'evol' ? document.getElementById('evol_indicaciones_editor') : document.getElementById('ind_contenido');
+    var txt = el ? ((el.innerText || el.value || '')).trim() : '';
+    if(!txt){ alert('Escribí las indicaciones.'); return; }
+    var dni = String(p.dni || '');
+    var btn = document.querySelector('.appdipo-envio[onclick*="\'' + origen + '\'"]');
+    var rotulo = btn ? btn.textContent : '';
+    function fin(){ if(btn){ btn.disabled = false; btn.textContent = rotulo; } }
+    if(btn){ btn.disabled = true; btn.textContent = 'Enviando...'; }
+    try{
+      var ap = await window.sb.from('appdipo_pacientes').select('dni').eq('dni', dni).maybeSingle();
+      if(ap.error || !ap.data){ fin(); alert('Este paciente todavía no tiene la app habilitada.\nHabilitalo desde AppDipo (📱) y después podés enviarle las indicaciones.'); return; }
+      var info = await new Promise(function(res, rej){
+        try{
+          if(origen === 'evol') _getLogoPNG(function(){ try{ res(_crearPDFIndicacionesEvol(txt, true)); }catch(e){ rej(e); } });
+          else generarPDF('indicaciones', function(doc, filename){ res({ doc: doc, filename: filename }); });
+        }catch(e){ rej(e); }
+      });
+      var blob = info.doc.output('blob');
+      var ruta = dni + '/' + Date.now() + '.pdf';
+      var up = await window.sb.storage.from('appdipo-indicaciones').upload(ruta, blob, { contentType: 'application/pdf' });
+      if(up.error) throw up.error;
+      var h = new Date(), fecha = h.getFullYear() + '-' + String(h.getMonth()+1).padStart(2,'0') + '-' + String(h.getDate()).padStart(2,'0');
+      var sess = await window.sb.auth.getSession(); var tok = sess && sess.data && sess.data.session ? sess.data.session : null;
+      var ins = await window.sb.from('appdipo_indicaciones').insert({ dni: dni, titulo: 'Mi consulta de hoy', fecha: fecha, archivo: ruta, subido_por: tok && tok.user ? tok.user.email : null });
+      if(ins.error){ await window.sb.storage.from('appdipo-indicaciones').remove([ruta]); throw ins.error; }
+      var aviso = '';
+      try{   // aviso al celular (si el paciente lo activó)
+        var r = await fetch('https://qdjzetylyojfjdottjrk.supabase.co/functions/v1/dynamic-service', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + (tok ? tok.access_token : '') },
+          body: JSON.stringify({ dni: dni, titulo: 'Tu consulta de hoy', texto: 'Tu médico/a te dejó las indicaciones en la app.' }) });
+        var j = await r.json().catch(function(){ return {}; });
+        aviso = j && j.enviados > 0 ? '\nTambién le llegó el aviso al celular.' : '';
+      }catch(e){}
+      fin(); alert('✅ Indicaciones enviadas a la app de ' + (p.nombre || 'el paciente') + '.' + aviso);
+    }catch(e){
+      console.error('[AppDipo envío]', e); fin();
+      alert('No se pudo enviar a la app: ' + (e && e.message ? e.message : e) + '\n(Si dice que no existe la tabla o el bucket, falta correr mejoras_v13.sql.)');
+    }
+  };
+
+  if(typeof window.abrirEvolucion === 'function'){
+    var _orig = window.abrirEvolucion;
+    window.abrirEvolucion = async function(dni){
+      var res = await _orig.apply(this, arguments);
+      try{ window.appdipoChipEvolucion(dni); }catch(e){}
+      return res;
+    };
+  }
+})();
+</script>
+<script>
+/* ◀ ▶ en todos los selectores de mes (Gestión, Finanzas, etc.): cambian de mes y actualizan como si lo eligieras */
+(function(){
+  function mover(inp, d){
+    var v = inp.value || (function(){ var t = new Date(); return t.getFullYear() + '-' + String(t.getMonth()+1).padStart(2,'0'); })();
+    var p = v.split('-'), y = +p[0], m = +p[1] - 1 + d; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    inp.value = y + '-' + String(m + 1).padStart(2,'0');
+    inp.dispatchEvent(new Event('input', { bubbles:true })); inp.dispatchEvent(new Event('change', { bubbles:true }));
+  }
+  function armar(inp){
+    if(inp._flechas || inp.type !== 'month') return; inp._flechas = true;
+    var w = document.createElement('span'); w.className = 'mes-flechas';
+    inp.parentNode.insertBefore(w, inp);
+    var a = document.createElement('button'); a.type = 'button'; a.className = 'mes-fl'; a.textContent = '‹'; a.title = 'Mes anterior';
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'mes-fl'; b.textContent = '›'; b.title = 'Mes siguiente';
+    a.onclick = function(){ mover(inp, -1); }; b.onclick = function(){ mover(inp, 1); };
+    w.appendChild(a); w.appendChild(inp); w.appendChild(b);
+  }
+  function todos(r){ (r || document).querySelectorAll('input[type="month"]').forEach(armar); }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ todos(); }); else todos();
+  new MutationObserver(function(ms){ ms.forEach(function(m){ m.addedNodes.forEach(function(n){ if(n.nodeType !== 1) return; if(n.matches && n.matches('input[type="month"]')) armar(n); else if(n.querySelectorAll) todos(n); }); }); })
+    .observe(document.documentElement, { childList:true, subtree:true });
+})();
+</script>
+<style>
+.mes-flechas{display:inline-flex;align-items:center;gap:4px}
+.mes-flechas .mes-fl{width:30px;height:34px;flex-shrink:0;border:1.5px solid var(--border,#dde3ec);background:#fff;border-radius:9px;font-size:19px;line-height:1;color:#475569;cursor:pointer;padding:0}
+.mes-flechas .mes-fl:hover{background:#f1f5f9;color:#1e293b}
+</style>
+<script>
+/* Barra de la evolución ordenada: a la izquierda cargar (diferida, histórica, previas, AppDipo, cambios);
+   a la derecha próxima consulta · editar datos clínicos · copiar evaluación · Guardar.
+   El recuadro clínico queda solo con datos médicos. */
+(function(){
+  function armar(){
+    var g = document.getElementById('btnGuardarEvol'); if(!g) return;
+    var bar = g.parentNode; bar.classList.add('evol-acciones');
+    var prox = document.getElementById('evol_prox_dias'), box = prox && prox.parentNode;
+    if(box && box !== bar) box.classList.add('evol-prox-box');
+    var ed = document.querySelector('.btn-edit-header:not(.cop-btn)'), cp = document.querySelector('.btn-edit-header.cop-btn');
+    [ed, cp].forEach(function(b){ if(b && b.parentNode !== bar){ b.classList.add('btn-previas'); bar.insertBefore(b, g); } });
+    if(ed && !ed._ren){ ed._ren = 1; ed.innerHTML = '✏️ Datos clínicos'; ed.title = 'Editar datos clínicos: diagnósticos, medicación, hábitos…'; }
+    document.querySelectorAll('.evh-acc').forEach(function(a){ if(!a.children.length) a.remove(); });
+    // Un solo botón "Cargar" con Carga diferida y Evolución histórica
+    var bDif = bar.querySelector('button[onclick^="abrirCargaDiferida"]'), bHis = bar.querySelector('button[onclick^="abrirCargaEvolucionHistorica"]');
+    if(bDif && bHis && !document.getElementById('evol_cargar_btn')){
+      var w = document.createElement('span'); w.className = 'evol-cargar-wrap';
+      w.innerHTML = '<button type="button" class="btn-previas" id="evol_cargar_btn" title="Cargar una consulta que ya hiciste">🕓 Cargar ▾</button>'
+        + '<div class="evol-cargar-menu" style="display:none">'
+        + '<button type="button" data-a="dif"><b>🕓 Carga diferida</b><small>Una consulta que ya hiciste y escribís ahora (queda a qué consulta corresponde)</small></button>'
+        + '<button type="button" data-a="his"><b>📅 Evolución histórica</b><small>Una evolución vieja, de otra fecha o de otro lugar</small></button></div>';
+      bar.insertBefore(w, bDif);
+      bDif.style.display = 'none'; bHis.style.display = 'none';
+      var m = w.querySelector('.evol-cargar-menu');
+      w.querySelector('#evol_cargar_btn').onclick = function(e){ e.stopPropagation(); m.style.display = m.style.display === 'none' ? 'block' : 'none'; };
+      m.querySelector('[data-a="dif"]').onclick = function(){ m.style.display = 'none'; abrirCargaDiferida(); };
+      m.querySelector('[data-a="his"]').onclick = function(){ m.style.display = 'none'; abrirCargaEvolucionHistorica(); };
+      document.addEventListener('click', function(){ m.style.display = 'none'; });
+    }
+    // AppDipo: etiqueta al lado del nombre (como la obra social), no botón
+    var ad = document.getElementById('evol_appdipo_btn'), cab = document.querySelector('.evol-paciente-header'), os = document.getElementById('evol_os');
+    if(ad && cab && ad.parentNode !== cab){ ad.classList.remove('btn-previas'); ad.classList.add('appdipo-chip'); if(os && os.nextSibling) cab.insertBefore(ad, os.nextSibling); else cab.appendChild(ad); }
+    if(ad){ var tx = (document.getElementById('evol_appdipo_txt') || {}).textContent || ''; ad.classList.toggle('activo', !!tx && !/no activo/.test(tx)); }
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', armar); else armar();
+  setInterval(armar, 1500);
+})();
+</script>
+<style>
+.evol-topbar > div.evol-acciones{flex:1 1 100%!important;margin-left:0!important;justify-content:flex-start!important}
+.evol-acciones .evol-prox-box{margin-left:auto!important;flex:0 0 auto!important}
+.evol-acciones .btn-edit-header{align-self:center;margin:0}
+/* Editor: sin botón de Frases ni la ayuda de teclas (las frases con / siguen andando); Copiar al final, a la derecha */
+.evol-toolbar .fr-btn,.evol-toolbar .atajos-ayuda{display:none!important}
+.evol-toolbar{display:flex;align-items:center}
+.evol-toolbar .ed-copiar{order:99;margin-left:10px!important;height:30px;padding:0 14px!important;font-size:12.5px!important}
+.evol-toolbar .atablas-btn{margin-left:auto!important}
+/* Columna izquierda de la evolución: solo Documento libre y Plantillas */
+#evol_sidebar_left .evol-sidebar-left-icon[title="Receta"],
+#evol_sidebar_left .evol-sidebar-left-icon[title="Resumen Historia Clínica"],
+#evol_sidebar_left .evol-sidebar-left-icon[title="Antropometría (solo lectura)"],
+#evol_sidebar_left .evol-sidebar-left-icon[title="WhatsApp"]{display:none!important}
+.evol-cargar-wrap{position:relative;display:inline-block}
+.evol-cargar-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:200;width:290px;background:#fff;border:1.5px solid var(--border);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.14);padding:6px}
+.evol-cargar-menu button{display:block;width:100%;text-align:left;border:none;background:none;border-radius:9px;padding:8px 10px;cursor:pointer;font-family:var(--font-main)}
+.evol-cargar-menu button:hover{background:#f1f5f9}
+.evol-cargar-menu b{display:block;font-size:13px;color:var(--text)}
+.evol-cargar-menu small{display:block;font-size:11px;color:var(--text-soft);margin-top:2px;line-height:1.35}
+.evol-paciente-header .appdipo-chip{font:600 11px var(--font-main);padding:2px 9px;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;color:#64748b;cursor:pointer;white-space:nowrap}
+.evol-paciente-header .appdipo-chip.activo{background:#ecfdf5;border-color:#a7f3d0;color:#047857}
+.evol-paciente-header .appdipo-chip:hover{filter:brightness(.97)}
+.evol-paciente-header .appdipo-chip #evol_appdipo_txt{margin-left:3px!important}
+</style>
+<script>
+/* Evolución: al bajar se sigue viendo la línea del nombre (y los botones).
+   La barra del paciente queda pegada justo debajo de las pestañas de arriba; el recuadro clínico se va con el scroll
+   (antes quedaba cortado a la mitad) y las pestañas Evolución/Laboratorio/… quedan debajo de la barra. */
+(function(){
+  function ajustar(){
+    var pag = document.getElementById('page-evolucion'); if(!pag || !pag.classList.contains('active')) return;
+    var nav = document.querySelector('.nav-tabs'), top = document.querySelector('.topbar'), bar = pag.querySelector('.evol-topbar');
+    if(!nav || !bar) return;
+    var t0 = (top ? top.offsetHeight : 56) + nav.offsetHeight;
+    bar.style.setProperty('top', t0 + 'px', 'important');
+    var tabs = pag.querySelector('.pac-tab-bar'); if(tabs) tabs.style.setProperty('top', (t0 + bar.offsetHeight) + 'px', 'important');
+  }
+  window.addEventListener('resize', ajustar);
+  window.addEventListener('scroll', function(){ if(!ajustar._r){ ajustar._r = requestAnimationFrame(function(){ ajustar._r = 0; ajustar(); }); } }, { passive:true });
+  setInterval(ajustar, 1000);
+})();
+</script>
+<style>
+#page-evolucion .evol-header-var{position:relative!important;top:auto!important}
+#evh_nombre_wrap{display:none!important}
+</style>
+<script>
+/* Versión: se ve abajo a la izquierda, y si alguien sube un archivo MÁS VIEJO que el último que se usó, avisa en rojo
+   (así no se pisan cambios sin darse cuenta). La última versión usada queda en la base (build_maximo). */
+(function(){
+  function pie(){
+    if(document.getElementById('urcym-version') || !window.URCYM_BUILD) return;
+    var d = document.createElement('div'); d.id = 'urcym-version'; d.textContent = 'versión ' + URCYM_BUILD; d.title = 'Versión del sistema (fecha-hora de armado)';
+    document.body.appendChild(d);
+  }
+  var hecho = false;
+  async function revisar(){
+    if(hecho || !window.URCYM_BUILD || typeof sbGetAgendaConfig !== 'function' || !window._cu) return;
+    hecho = true; pie();
+    try {
+      var v = await sbGetAgendaConfig('build_maximo'), max = v && typeof v === 'object' ? v.build : (typeof v === 'string' ? v : '');
+      if(!max || URCYM_BUILD > max){ await sbUpsertAgendaConfig('build_maximo', { build: URCYM_BUILD, at: new Date().toISOString(), por: window._su || '' }); return; }
+      if(URCYM_BUILD < max){
+        var b = document.createElement('div'); b.id = 'aviso-version-vieja';
+        b.innerHTML = '⛔ <b>Este sistema es una versión más vieja (' + URCYM_BUILD + ') que la última que se usó (' + max + ').</b> Probablemente se subió un index.html viejo y se pueden haber perdido cambios. Volvé a subir el último archivo. <button type="button">Entendido</button>';
+        b.querySelector('button').onclick = function(){ b.remove(); };
+        document.body.appendChild(b);
+      }
+    } catch(e){ hecho = false; }
+  }
+  setInterval(revisar, 5000);
+})();
+</script>
+<style>
+#urcym-version{position:fixed;left:8px;bottom:4px;z-index:50;font:10px var(--font-main);color:#94a3b8;opacity:.7;pointer-events:none}
+#aviso-version-vieja{position:fixed;top:0;left:0;right:0;z-index:100100;background:#b91c1c;color:#fff;padding:10px 16px;font:13px var(--font-main);text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#aviso-version-vieja button{margin-left:10px;border:none;border-radius:7px;padding:5px 12px;background:#fff;color:#b91c1c;font-weight:700;cursor:pointer}
+</style>
+<script>
+/* 📥 Un solo botón "Cargar" en Laboratorio, Antropometría y Estudios, con todas las formas:
+   foto (adjuntar, pegar o arrastrar), PDF, desde el celular (QR), planilla Excel/Google Sheets, texto o dictado.
+   "+ columna" (a mano) queda aparte. */
+(function(){
+  var NOM = { lab:'laboratorio', ant:'antropometría', est:'estudio' };
+  function abrir(t, que){
+    if(que === 'planilla'){ if(window.planillaAbrir) window.planillaAbrir(t); return; }
+    if(typeof window.fotosHojasAbrir !== 'function') return;
+    window.fotosHojasAbrir(t);
+    if(que === 'pdf' || que === 'qr' || que === 'texto'){
+      var n = 0, iv = setInterval(function(){
+        n++; var mods = document.querySelectorAll('.fh-bg'), m = mods[mods.length - 1];
+        var el = m && m.querySelector('.fh-ibt [data-a="' + (que === 'qr' ? 'cel' : que === 'texto' ? 'txt' : 'sub') + '"]');
+        if(el){ clearInterval(iv); el.click(); } else if(n > 30) clearInterval(iv);
+      }, 100);
+    }
+  }
+  function armar(){
+    ['lab','ant','est'].forEach(function(t){
+      var pane = document.getElementById('pmain-' + t); if(!pane) return;
+      var man = pane.querySelector('button[onclick="agregarColumnaManual(\'' + t + '\')"]'); if(!man) return;
+      pane.querySelectorAll('.pl-btn, [data-fhcarga], .fh-btn[data-ant]').forEach(function(b){ if(b.closest('.carga-menu')) return; b.style.display = 'none'; });
+      if(pane.querySelector('.carga-wrap')) return;
+      var w = document.createElement('span'); w.className = 'carga-wrap';
+      w.innerHTML = '<button type="button" class="carga-btn">📥 Cargar ' + NOM[t] + ' ▾</button><div class="carga-menu" style="display:none">'
+        + '<button type="button" data-q="foto"><b>📷 Foto</b><small>Adjuntá, pegá una captura (Ctrl+V) o arrastrala</small></button>'
+        + '<button type="button" data-q="pdf"><b>📄 PDF</b><small>El informe del laboratorio o del estudio</small></button>'
+        + '<button type="button" data-q="qr"><b>📱 Desde el celular (QR)</b><small>Escaneás el código y sacás las fotos con el teléfono</small></button>'
+        + '<button type="button" data-q="planilla"><b>📊 Planilla Excel / Google Sheets</b><small>Copiás las celdas con la fila de fechas y las pegás: entran todas juntas</small></button>'
+        + '<button type="button" data-q="texto"><b>🎙 Texto o dictado</b><small>Pegás el texto o dictás los valores</small></button></div>';
+      man.parentNode.insertBefore(w, man);
+      var mm = w.querySelector('.carga-menu');
+      w.querySelector('.carga-btn').onclick = function(e){ e.stopPropagation(); document.querySelectorAll('.carga-menu').forEach(function(x){ if(x !== mm) x.style.display = 'none'; }); mm.style.display = mm.style.display === 'none' ? 'block' : 'none'; };
+      mm.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ mm.style.display = 'none'; abrir(t, b.dataset.q); }; });
+    });
+  }
+  document.addEventListener('click', function(){ document.querySelectorAll('.carga-menu').forEach(function(x){ x.style.display = 'none'; }); });
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', armar); else armar();
+  setInterval(armar, 1500);
+})();
+</script>
+<style>
+.carga-wrap{position:relative;display:inline-block;margin-left:auto}
+.carga-btn{padding:5px 14px;border:1.5px solid var(--blue);border-radius:7px;background:var(--blue-light);color:var(--blue);font-size:12px;cursor:pointer;font-family:var(--font-main);font-weight:700}
+.carga-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:300;width:320px;background:#fff;border:1.5px solid var(--border);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.14);padding:6px}
+.carga-menu button{display:block;width:100%;text-align:left;border:none;background:none;border-radius:9px;padding:8px 10px;cursor:pointer;font-family:var(--font-main)}
+.carga-menu button:hover{background:#f1f5f9}
+.carga-menu b{display:block;font-size:13px;color:var(--text)}
+.carga-menu small{display:block;font-size:11px;color:var(--text-soft);margin-top:2px;line-height:1.35}
+</style>
 </body>
 </html>
