@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-12-0900';</script>
+  <script>var URCYM_BUILD = '2026-12-14-1930';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -28039,13 +28039,14 @@ async function _recordatoriosSinEnviar(){
   try { est = (await sbGetAgendaConfig('cron_estado')) || {}; } catch(_) {}
   try { hechos = (await sbGetAgendaConfig('recordatorios_agenda')) || {}; } catch(_) {}
   var T = window.turnos || {};
-  // Cada turno debería tener su recordatorio entre 12 y 18 h antes: si faltan menos de 11 h y no salió, está atrasado
+  // Los recordatorios de mañana salen todos a las 18 h: pasadas las 18:40, el que no salió está atrasado
   var atrasados = function(fecha){ return Object.keys(T).filter(function(k){
     if(k.slice(0, 11) !== fecha + '_') return false;
     var t = T[k], p = k.split('_'), prof = p[2] || (t && t.prof);
     if(['BG','OB','MA'].indexOf(prof) < 0 || !t || !t.paciente || t.video || t.estado === 'cancelado' || t.cancelado || t.reserva_pendiente || t.asistencia === 'ausente') return false;
     var hm = String(p[1]).split(':'), hs = ((fecha === hoy ? 0 : 1440) + (+hm[0]) * 60 + (+hm[1]) - min) / 60;
-    if(hs <= 0.5 || hs >= 11) return false;
+    if(hs <= 0.5) return false;
+    if(fecha === manana ? min < 18 * 60 + 40 : min < 9 * 60 + 40) return false;   // los de mañana salen a las 18 h
     return !hechos[k] && !hechos[k + '#sinmail']; }); };
   var lst = atrasados(hoy).map(function(k){ return { k:k, f:hoy }; }).concat(atrasados(manana).map(function(k){ return { k:k, f:manana }; }));
   var parado = est.ultimo ? (Date.now() - new Date(est.ultimo).getTime()) > 3 * 3600e3 : false;
@@ -28060,7 +28061,7 @@ async function _mandarRecordatoriosAMano(){
   var fh = function(x){ return new Date(x).toLocaleString('es-AR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }); };
   var ult = r.ultimo ? 'El envío automático corrió por última vez el ' + fh(r.ultimo) + '.' : 'No hay registro de que el envío automático haya corrido nunca (revisá el cron en Supabase).';
   if(!r.n){ alert('⚠️ El envío automático de recordatorios no está corriendo.\n\n' + ult + (r.error ? '\nÚltimo error: ' + r.error : '') + '\n\nHay que revisar el cron en Supabase (Database › Cron Jobs). Mientras tanto, cuando aparezcan turnos sin recordatorio te los ofrezco para mandarlos desde acá.'); return; }
-  if(!confirm('Hay ' + r.n + ' turno' + (r.n === 1 ? '' : 's') + ' sin el recordatorio por mail (debería salir 12–18 h antes).\n' + ult + (r.error ? '\nÚltimo error: ' + r.error : '') + '\n\n¿Los mando ahora? Los de hoy dicen "tu turno de hoy" y solo van a los turnos que todavía no llegaron.')) return;
+  if(!confirm('Hay ' + r.n + ' turno' + (r.n === 1 ? '' : 's') + ' sin el recordatorio por mail (salen todos a las 18 h del día anterior).\n' + ult + (r.error ? '\nÚltimo error: ' + r.error : '') + '\n\n¿Los mando ahora? Los de hoy dicen "tu turno de hoy" y solo van a los turnos que todavía no llegaron.')) return;
   var env = 0, sm = [];
   try {
     for(var i = 0; i < r.fechas.length; i++){
@@ -38997,6 +38998,8 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
     var dato = function(l, v){ return v ? '<div><span class="lb">' + l + '</span> ' + _esc(v) + '</div>' : ''; };
     var entradas = evols.map(function(e){
       var fh = new Date(e.fecha_hora);
+      var cont = limpiar(e.contenido_html);
+      if(o.sinBloques && cont){ var dd = document.createElement('div'); dd.innerHTML = cont; dd.querySelectorAll('.bloque-alterados').forEach(function(x){ x.remove(); }); cont = dd.innerHTML; }
       var vit = [];
       if(e.ta_promedio) vit.push('TA ' + _esc(e.ta_promedio) + ' mmHg');
       if(e.fc_promedio) vit.push('FC ' + _esc(e.fc_promedio) + ' lpm');
@@ -39004,7 +39007,7 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
       return '<div class="ev">'
         + '<div class="ev-h"><b>' + fh.toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit', year:'numeric' }) + '</b> · ' + fh.toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false }) + ' h'
         + (e.medico ? ' · ' + _esc(e.medico) : '') + (vit.length ? '<span class="vit">' + vit.join(' · ') + '</span>' : '') + '</div>'
-        + '<div class="ev-c">' + (limpiar(e.contenido_html) || '<i style="color:#94a3b8">Sin texto</i>') + '</div></div>';
+        + '<div class="ev-c">' + (cont || '<i style="color:#94a3b8">Sin texto</i>') + '</div></div>';
     }).join('');
     return '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Resumen de historia clínica · ' + _esc((p.apellido || '') + ', ' + (p.nombre || '')) + '</title>'
       + '<style>'
@@ -39018,16 +39021,23 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
       + '.ev{border-top:1px solid #e2e8f0;padding:9px 0 6px}.ev-h{font-size:10pt;color:#0f172a;margin-bottom:5px}.vit{float:right;font-size:9pt;color:#475569}'
       + '.ev-c{line-height:1.55}.ev-c img{max-width:100%}.ev-c .bloque-alterados,.ev-c .bloque-ta,.ev-c .bloque-clinico{break-inside:avoid}'
       + '.fin{margin-top:22px;break-inside:avoid;display:flex;justify-content:space-between;align-items:flex-end;gap:20px;border-top:2px solid ' + rgb + ';padding-top:10px}'
+      + '.intro{line-height:1.6;margin:0 0 14px;white-space:normal}.sec{font-size:11pt;color:' + rgb + ';text-transform:uppercase;letter-spacing:.05em;margin:16px 0 6px;padding-bottom:3px;border-bottom:1px solid #e2e8f0}'
+      + '.tb{border-collapse:collapse;width:100%;font-size:9pt;margin:0 0 8px;break-inside:auto}.tb th{background:#f1f5f9;color:#334155;font-weight:700;padding:4px 7px;border:1px solid #e2e8f0;text-align:center;white-space:nowrap}.tb th:first-child{text-align:left}'
+      + '.tb td{padding:3px 7px;border:1px solid #e2e8f0;text-align:center}.tb td:first-child{text-align:left;color:#334155;white-space:nowrap}.tb tr{break-inside:avoid}.tb .alt{color:#dc2626;font-weight:700}.tb .cat td{background:#f8fafc;font-weight:700;font-size:8.5pt;color:#1f6aab;text-transform:uppercase;letter-spacing:.05em}'
+      + '.dxm{font-size:10pt;line-height:1.6;margin-bottom:6px}'
       + '.cert{font-size:9pt;color:#475569;line-height:1.6;max-width:60%}.fir{text-align:center;font-size:9.5pt}.fir img{display:block;margin:0 auto 2px;max-height:95px;max-width:170px}'
       + '@media screen{body{max-width:820px;margin:20px auto;padding:0 20px}}'
       + '</style></head><body>'
       + '<div class="hdr"><div><div class="prof">' + _esc(u.titulo || u.name || '') + '</div><div class="esp">' + _esc((u.especialidades || []).join(' · ')) + (u.mp ? ' · <span style="white-space:nowrap">' + _esc(u.mp) + '</span>' : '') + '</div></div>'
       + '<div class="inst">URCyM · Unidad de Riesgo Cardiovascular y Metabólico' + (u.email ? '<br>' + _esc(u.email) : '') + '<br>urcym.com.ar</div></div>'
-      + '<h1>Resumen de historia clínica</h1><div class="per">Período: ' + periodo + ' · ' + evols.length + ' evolucion' + (evols.length === 1 ? '' : 'es') + (o.prof ? ' · ' + (o.prof === 'omar' ? 'Dr. Omar Bertani' : 'Dra. Bárbara Guerrero') : '') + '</div>'
+      + '<h1>' + _esc(o.titulo || 'Resumen de historia clínica') + '</h1><div class="per">Período: ' + periodo + ' · ' + evols.length + ' evolucion' + (evols.length === 1 ? '' : 'es') + (o.prof ? ' · ' + (o.prof === 'omar' ? 'Dr. Omar Bertani' : 'Dra. Bárbara Guerrero') : '') + '</div>'
       + '<div class="pac">' + dato('Paciente', (p.apellido || '') + ', ' + (p.nombre || '')) + dato('DNI', p.dni)
       + dato('Fecha de nacimiento', p.fecha_nacimiento ? fmtF(p.fecha_nacimiento) + (edadDe(p.fecha_nacimiento) ? ' (' + edadDe(p.fecha_nacimiento) + ')' : '') : '')
       + dato('Sexo', p.sexo) + dato('Obra social', p.obra_social) + dato('N.º de afiliado', afil) + '</div>'
-      + (entradas || '<p style="color:#64748b">No hay evoluciones en el período elegido.</p>')
+      + (o.intro ? '<div class="intro">' + _esc(o.intro).replace(/\n/g, '<br>') + '</div>' : '')
+      + (o.extrasHTML || '')
+      + (o.extrasHTML && entradas ? '<div class="sec">Evoluciones</div>' : '')
+      + (entradas || (o.extrasHTML ? '' : '<p style="color:#64748b">No hay evoluciones en el período elegido.</p>'))
       + '<div class="fin"><div class="cert">Resumen emitido el ' + emitido + ' a partir de los registros de la historia clínica del paciente. Contiene ' + evols.length + ' evolucion' + (evols.length === 1 ? '' : 'es') + ' (' + periodo + ').</div>'
       + '<div class="fir">' + (firma ? '<img src="' + firma + '" alt="Firma">' : '<div style="height:60px"></div>') + '<b>' + _esc(u.titulo || u.name || '') + '</b>' + (u.mp ? '<br>' + _esc(u.mp) : '') + '</div></div>'
       + '</body></html>';
@@ -39038,51 +39048,165 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
     return { html: armarHTML(p, ev, o), n: ev.length };
   };
 
-  window.hcResumenAbrir = function(){
+  // ── Datos de las tablas del paciente (laboratorio, antropometría, estudios), leídos de la base
+  async function traerTablas(dni){
+    var out = { lab:null, ant:null, est:null };
+    var r = await sb.from('paciente_tablas').select('tipo,datos').eq('dni_paciente', dni).in('tipo', ['lab','ant','est']);
+    (r.data || []).forEach(function(row){
+      try {
+        var d = typeof row.datos === 'string' ? JSON.parse(row.datos) : JSON.parse(JSON.stringify(row.datos || {}));
+        d.columnas = d.columnas || []; d.filas = d.filas || []; d.unidades = d.unidades || {}; d.extraFilas = d.extraFilas || [];
+        if(row.tipo === 'lab'){ d = migrarLabDatos(d); try { calcLabValues(d, LAB_FILAS); } catch(_){} }
+        else if(row.tipo === 'est'){ d = migrarEstDatos(d); try { calcEstValues(d, EST_FILAS); } catch(_){} }
+        else { try { calcAntValues(d, ANT_FILAS); } catch(_){} }
+        out[row.tipo] = d;
+      } catch(e){ console.warn('[resumen HC] tabla', row.tipo, e); }
+    });
+    return out;
+  }
+  var NOM = { lab:'Laboratorio', ant:'Antropometría', est:'Estudios complementarios' };
+  function filasDe(t){ return t === 'lab' ? LAB_FILAS : t === 'ant' ? ANT_FILAS : EST_FILAS; }
+  function fmtCol(c){ c = String(c || ''); if(/^\d{4}$/.test(c)) return c; if(/^\d{4}-\d{2}$/.test(c)) return c.slice(5) + '/' + c.slice(0, 4); return fmtF(c); }
+  function colConDatos(d, ci){ return (d.filas || []).some(function(f){ return f && String(f[ci] == null ? '' : f[ci]).trim(); }); }
+  // Tabla para el documento: parámetros con algún valor en las fechas elegidas (de a 6 fechas por tabla)
+  function tablaHTML(t, d, cols, p){
+    if(!d || !cols.length) return '';
+    var F = filasDe(t).concat((d.extraFilas || []).map(function(l){ return { label:l, key:'extra_' + l, unidades:[''] }; }));
+    var sexo = p.sexo === 'Femenino' ? 'F' : 'H', h = '';
+    var orden = F.map(function(f, fi){ return { f:f, fi:fi }; });
+    if(t === 'ant') orden.sort(function(a, b){ return (a.f.orden != null ? a.f.orden : 1000 + a.fi) - (b.f.orden != null ? b.f.orden : 1000 + b.fi); });
+    for(var k = 0; k < cols.length; k += 6){
+      var cs = cols.slice(k, k + 6), filas = '', catPend = '';
+      orden.forEach(function(x){
+        var f = x.f;
+        if(f.cat){ catPend = '<tr class="cat"><td colspan="' + (cs.length + 1) + '">' + _esc(f.label) + '</td></tr>'; return; }
+        var vals = cs.map(function(ci){ return String(((d.filas[x.fi] || [])[ci]) == null ? '' : (d.filas[x.fi] || [])[ci]).trim(); });
+        if(!vals.some(Boolean)) return;
+        var u = d.unidades[f.key] || (f.unidades || [''])[0] || '';
+        var lbl = f.label + (u && !/\(/.test(f.label) && u !== 'ratio' ? ' (' + u + ')' : '');
+        filas += catPend; catPend = '';
+        filas += '<tr><td>' + _esc(lbl) + '</td>' + vals.map(function(v){
+          var alt = false; try { alt = !!(v && f.ref && f.ref(v, sexo, u)); } catch(_){}
+          return '<td' + (alt ? ' class="alt"' : '') + '>' + (v ? _esc(String(v).replace('.', ',')) : '—') + '</td>'; }).join('') + '</tr>';
+      });
+      if(filas) h += '<table class="tb"><thead><tr><th>' + (t === 'est' ? 'Estudio' : 'Parámetro') + '</th>' + cs.map(function(ci){ return '<th>' + _esc(fmtCol(d.columnas[ci])) + '</th>'; }).join('') + '</tr></thead><tbody>' + filas + '</tbody></table>';
+    }
+    if(t === 'lab' && Array.isArray(d.lpa) && d.lpa.length) h += '<div class="dxm"><b>Lp(a):</b> ' + d.lpa.filter(function(x){ return x && x.valor; }).map(function(x){ return _esc(String(x.valor).replace('.', ',')) + ' ' + _esc(x.unidad || 'mg/dL') + (x.fecha ? ' (' + fmtF(x.fecha) + ')' : ''); }).join(' · ') + '</div>';
+    return h ? '<div class="sec">' + NOM[t] + '</div>' + h : '';
+  }
+  // Diagnósticos y medicación actual, tal como están en el encabezado del paciente
+  function dxMedTexto(){
+    var vis = function(id){ var e = document.getElementById(id); return e && e.offsetParent !== null ? e : null; };
+    var dx = vis('evh_dx') || vis('hc_evh_dx') || document.getElementById('evh_dx'), med = vis('evh_med') || vis('hc_evh_med') || document.getElementById('evh_med');
+    var gin = vis('evh_dx_gin') || vis('hc_evh_dx_gin');
+    var items = function(el){ if(!el) return []; var l = Array.prototype.slice.call(el.children).map(function(x){ return x.textContent.trim(); }).filter(function(t){ return t && t.length > 1 && !/^(\+|✎|Cargando|Sin )/i.test(t) && t !== 'OB'; }); return l; };
+    var d = items(dx).concat(items(gin)), m = items(med);
+    return { dx:d, med:m };
+  }
+
+  window.hcResumenAbrir = async function(){
     var p = pacienteActual; if(!p) { alert('Abrí primero un paciente.'); return; }
     if(['barbara','omar'].indexOf(String(selectedUser || '').toLowerCase()) < 0) { alert('El resumen de historia clínica lo emite un profesional (entrá con tu usuario).'); return; }
     var g = function(id){ var e = document.getElementById(id); return e ? e.value : ''; };
     var inp = 'padding:7px 9px;border:1.5px solid #e5e7eb;border-radius:9px;font:inherit;font-size:13px';
     var m = _uiModal('🖨 Resumen de historia clínica',
-      '<div style="font-size:13px;color:#64748b;margin-bottom:12px">Solo las evoluciones de <b>' + _esc((p.apellido || '') + ', ' + (p.nombre || '')) + '</b>, en orden cronológico, con tus datos y tu firma al final.</div>'
-      + '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">'
-      + '<label style="display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:700;color:#64748b">DESDE<input type="date" class="r-desde" value="' + g('hc_filtro_desde') + '" style="' + inp + '"></label>'
-      + '<label style="display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:700;color:#64748b">HASTA<input type="date" class="r-hasta" value="' + g('hc_filtro_hasta') + '" style="' + inp + '"></label>'
-      + '<label style="display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:700;color:#64748b">PROFESIONAL<select class="r-prof" style="' + inp + '"><option value="">Todos</option><option value="barbara">Dra. Bárbara Guerrero</option><option value="omar">Dr. Omar Bertani</option></select></label></div>'
-      + '<div style="font-size:12px;color:#64748b;margin:-4px 0 10px">Sin fechas = toda la historia clínica.</div>'
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:13.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="r-firma" checked style="width:16px;height:16px;accent-color:var(--teal)"> Incluir mi firma</label>'
-      + '<div class="r-msg" style="font-size:12.5px;color:#0f766e;min-height:18px;margin-top:6px"></div>'
-      + '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap">'
+      '<div class="rh-grid">'
+      + '<div class="rh-izq">'
+      + '<div style="font-size:12.5px;color:#64748b;margin-bottom:10px">' + _esc((p.apellido || '') + ', ' + (p.nombre || '')) + ' · tildá lo que querés volcar. A la derecha ves cómo queda.</div>'
+      + '<label class="rh-lb">Título<input type="text" class="r-tit" value="Resumen de historia clínica" style="' + inp + '"></label>'
+      + '<label class="rh-lb">Encabezado / resumen (opcional)<textarea class="r-intro" rows="6" placeholder="Ej.: Paciente de 55 años con obesidad grado II, DBT2 e HTA, en seguimiento desde 03/2025. Se solicita cobertura de…" style="' + inp + ';resize:vertical;min-height:110px;line-height:1.45"></textarea></label>'
+      + '<button type="button" class="rh-mini r-dxins" style="margin:-4px 0 10px">＋ Insertar diagnósticos y medicación actual en el texto</button>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px">'
+      + '<label class="rh-lb" style="margin:0">Desde<input type="date" class="r-desde" value="' + g('hc_filtro_desde') + '" style="' + inp + '"></label>'
+      + '<label class="rh-lb" style="margin:0">Hasta<input type="date" class="r-hasta" value="' + g('hc_filtro_hasta') + '" style="' + inp + '"></label>'
+      + '<label class="rh-lb" style="margin:0">Profesional<select class="r-prof" style="' + inp + '"><option value="">Todos</option><option value="barbara">Dra. Bárbara Guerrero</option><option value="omar">Dr. Omar Bertani</option></select></label></div>'
+      + '<div style="font-size:11.5px;color:#94a3b8;margin-bottom:8px">Sin fechas = toda la historia clínica.</div>'
+      + '<label class="rh-chk"><input type="checkbox" class="r-dxmed"> Diagnósticos y medicación actual (como lista)</label>'
+      + '<div class="rh-secs"><div class="rh-cargando">⏳ Leyendo la historia clínica…</div></div>'
+      + '<label class="rh-chk" title="Si ya mandás las tablas, no se repiten los valores dentro de cada evolución"><input type="checkbox" class="r-sinbl"> En las evoluciones, no repetir los datos volcados de laboratorio, antropometría y estudios</label>'
+      + '<label class="rh-chk"><input type="checkbox" class="r-firma" checked> Incluir mi firma</label>'
+      + '<div class="r-msg" style="font-size:12.5px;color:#0f766e;min-height:18px;margin-top:4px"></div>'
+      + '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;flex-wrap:wrap">'
       + '<button type="button" class="r-no" style="padding:8px 14px;border-radius:9px;border:1.5px solid #e5e7eb;background:#fff;cursor:pointer">Cancelar</button>'
       + '<button type="button" class="r-mail" style="padding:8px 14px;border-radius:9px;border:none;background:#00b894;color:#fff;font-weight:700;cursor:pointer">✉ Enviar por mail</button>'
-      + '<button type="button" class="r-imp" style="padding:8px 16px;border-radius:9px;border:none;background:var(--teal);color:#fff;font-weight:700;cursor:pointer">🖨 Imprimir / guardar PDF</button></div>');
+      + '<button type="button" class="r-imp" style="padding:8px 16px;border-radius:9px;border:none;background:var(--teal);color:#fff;font-weight:700;cursor:pointer">🖨 Imprimir / guardar PDF</button></div>'
+      + '</div>'
+      + '<div class="rh-der"><div class="rh-prev-t">👁 Vista previa</div><iframe class="r-prev" title="Vista previa del resumen"></iframe></div>'
+      + '</div>');
+    try { m.box.parentNode.style.maxWidth = '1240px'; } catch(_){}
     m.box.querySelector('.r-prof').value = g('hc_filtro_prof');
-    var opts = function(){ return { desde: m.box.querySelector('.r-desde').value, hasta: m.box.querySelector('.r-hasta').value, prof: m.box.querySelector('.r-prof').value, firma: m.box.querySelector('.r-firma').checked }; };
-    var msg = function(t){ m.box.querySelector('.r-msg').textContent = t || ''; };
-    m.box.querySelector('.r-no').onclick = m.cerrar;
-    m.box.querySelector('.r-imp').onclick = async function(){
+    var $ = function(c){ return m.box.querySelector(c); };
+    var msg = function(t){ $('.r-msg').textContent = t || ''; };
+    $('.r-no').onclick = m.cerrar;
+    var EV = [], TB = { lab:null, ant:null, est:null }, sel = { ev:null, lab:{}, ant:{}, est:{} };
+    try {
+      var r0 = await sb.from('evoluciones').select('*').eq('dni_paciente', p.dni).order('fecha_hora', { ascending: true });
+      if(r0.error) throw new Error(r0.error.message); EV = r0.data || [];
+      TB = await traerTablas(p.dni);
+    } catch(e){ $('.rh-secs').innerHTML = '<div style="color:#b91c1c;font-size:12.5px">No se pudo leer la historia clínica: ' + _esc(e.message || e) + '</div>'; return; }
+    var enRango = function(f){ var d = $('.r-desde').value, h = $('.r-hasta').value; f = String(f || '').slice(0, 10); var L = f.length; return (!d || f >= d.slice(0, L)) && (!h || f <= h.slice(0, L)); };
+    var evsVisibles = function(){ var pr = $('.r-prof').value; return EV.filter(function(e){ return enRango(String(e.fecha_hora || '').slice(0, 10)) && esDe(e.medico, pr); }); };
+    var colsVisibles = function(t){ var d = TB[t]; if(!d) return []; var l = []; (d.columnas || []).forEach(function(c, ci){ if(colConDatos(d, ci) && enRango(c)) l.push(ci); }); return l; };
+    var sinTags = function(h){ var d = document.createElement('div'); d.innerHTML = h || ''; d.querySelectorAll('.bloque-alterados,.bloque-ta,.bloque-clinico').forEach(function(x){ x.remove(); }); return d.textContent.replace(/\s+/g, ' ').trim(); };
+    function pintarSecs(){
+      var evs = evsVisibles();
+      if(!sel.ev) { sel.ev = {}; EV.forEach(function(e){ sel.ev[e.id] = true; }); }   // por defecto, todas (como antes)
+      var bloque = function(t, titulo, items){
+        var n = items.filter(function(x){ return x.on; }).length;
+        return '<div class="rh-sec" data-t="' + t + '"><div class="rh-sec-h"><b>' + titulo + '</b> <span class="rh-n">' + n + '/' + items.length + '</span>'
+          + (items.length ? '<span class="rh-q"><button type="button" data-q="todos">Todos</button><button type="button" data-q="ult">El último</button><button type="button" data-q="nada">Ninguno</button></span>' : '') + '</div>'
+          + (items.length ? '<div class="rh-items">' + items.map(function(x){ return '<label class="rh-it"><input type="checkbox" data-t="' + t + '" data-k="' + _esc(String(x.k)) + '"' + (x.on ? ' checked' : '') + '> <span>' + x.txt + '</span></label>'; }).join('') + '</div>' : '<div class="rh-vacio">Sin datos en el período</div>')
+          + '</div>';
+      };
+      var h = bloque('ev', '📝 Evoluciones', evs.map(function(e){ var fh = new Date(e.fecha_hora); var tx = sinTags(e.contenido_html).slice(0, 70);
+        return { k:e.id, on:!!sel.ev[e.id], txt:'<b>' + fh.toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit', year:'numeric' }) + '</b>' + (e.medico ? ' · ' + _esc(String(e.medico).replace(/^Dr[a]?\.\s*/, '').split(' ')[0]) : '') + (tx ? ' <i>' + _esc(tx) + (tx.length >= 70 ? '…' : '') + '</i>' : '') }; }));
+      ['lab','ant','est'].forEach(function(t){
+        var ico = { lab:'🧪', ant:'📏', est:'🩺' }[t];
+        h += bloque(t, ico + ' ' + NOM[t], colsVisibles(t).map(function(ci){ return { k:ci, on:!!sel[t][ci], txt:'<b>' + _esc(fmtCol(TB[t].columnas[ci])) + '</b>' }; }));
+      });
+      $('.rh-secs').innerHTML = h;
+    }
+    function opts(){
+      var evs = evsVisibles().filter(function(e){ return sel.ev[e.id]; });
+      var extras = '';
+      if($('.r-dxmed').checked){ var dm = dxMedTexto();
+        if(dm.dx.length || dm.med.length) extras += '<div class="sec">Diagnósticos y medicación actual</div>' + (dm.dx.length ? '<div class="dxm"><b>Diagnósticos:</b> ' + _esc(dm.dx.join(' · ')) + '</div>' : '') + (dm.med.length ? '<div class="dxm"><b>Medicación:</b> ' + _esc(dm.med.join(' · ')) + '</div>' : ''); }
+      ['lab','ant','est'].forEach(function(t){ var cs = colsVisibles(t).filter(function(ci){ return sel[t][ci]; }); extras += tablaHTML(t, TB[t], cs, p); });
+      return { desde: $('.r-desde').value, hasta: $('.r-hasta').value, prof: $('.r-prof').value, firma: $('.r-firma').checked,
+        titulo: $('.r-tit').value.trim(), intro: $('.r-intro').value.trim(), extrasHTML: extras, sinBloques: $('.r-sinbl').checked, _evs: evs };
+    }
+    function armar(){ var o = opts(); return { html: armarHTML(p, o._evs, o), n: o._evs.length, extras: !!o.extrasHTML }; }
+    var tPrev = null;
+    function prev(){ clearTimeout(tPrev); tPrev = setTimeout(function(){ try { var r = armar(); var f = $('.r-prev'); var y = 0; try { y = f.contentWindow.scrollY; } catch(_){} f.onload = function(){ try { f.contentWindow.scrollTo(0, y); } catch(_){} }; f.srcdoc = r.html.replace('<body>', '<body style="zoom:.8">'); } catch(e){ console.warn(e); } }, 250); }
+    pintarSecs(); prev();
+    $('.rh-secs').addEventListener('change', function(e){ var c = e.target; if(!c.dataset || !c.dataset.t) return; var t = c.dataset.t, k = c.dataset.k; sel[t][k] = c.checked; var sc = c.closest('.rh-sec'); var lst = sc.querySelectorAll('input[type=checkbox]'); sc.querySelector('.rh-n').textContent = Array.prototype.filter.call(lst, function(x){ return x.checked; }).length + '/' + lst.length; prev(); });
+    $('.rh-secs').addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('button[data-q]'); if(!b) return; var sc = b.closest('.rh-sec'), t = sc.dataset.t, q = b.dataset.q; var lst = Array.prototype.slice.call(sc.querySelectorAll('input[type=checkbox]'));
+      lst.forEach(function(x, i){ var on = q === 'todos' ? true : q === 'nada' ? false : i === lst.length - 1; x.checked = on; sel[t][x.dataset.k] = on; });
+      sc.querySelector('.rh-n').textContent = (q === 'todos' ? lst.length : q === 'nada' ? 0 : Math.min(1, lst.length)) + '/' + lst.length; prev(); });
+    ['.r-desde','.r-hasta','.r-prof'].forEach(function(c){ $(c).addEventListener('change', function(){ pintarSecs(); prev(); }); });
+    ['.r-tit','.r-intro'].forEach(function(c){ $(c).addEventListener('input', prev); });
+    ['.r-dxmed','.r-sinbl','.r-firma'].forEach(function(c){ $(c).addEventListener('change', prev); });
+    $('.r-dxins').onclick = function(){ var dm = dxMedTexto(), ta = $('.r-intro'); var t = (dm.dx.length ? 'Diagnósticos: ' + dm.dx.join(', ') + '.' : '') + (dm.med.length ? (dm.dx.length ? '\n' : '') + 'Medicación actual: ' + dm.med.join(', ') + '.' : '');
+      if(!t){ alert('No encontré diagnósticos ni medicación cargados en el encabezado del paciente.'); return; } ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + t; prev(); ta.focus(); };
+    $('.r-imp').onclick = function(){
+      var r = armar();
+      if(!r.n && !r.extras && !confirm('No elegiste ninguna evolución ni tabla. ¿Imprimir igual?')) return;
       var w = window.open('', '_blank'); if(!w) { alert('El navegador bloqueó la ventana. Permití las ventanas emergentes para urcym.com.ar.'); return; }
-      w.document.write('<p style="font-family:Arial;padding:30px;color:#64748b">Armando el resumen…</p>');
-      try {
-        msg('⏳ Armando el resumen…');
-        var r = await _hcResumenHTML(opts());
-        if(!r.n && !confirm('No hay evoluciones en ese período. ¿Imprimir igual?')) { w.close(); msg(''); return; }
-        w.document.open(); w.document.write(r.html.replace('</body>', '<script>setTimeout(function(){window.print();},400)<\/script></body>')); w.document.close();
-        msg(''); m.cerrar();
-      } catch(e) { w.close(); msg(''); alert('No se pudo armar el resumen: ' + e.message); }
+      w.document.open(); w.document.write(r.html.replace('</body>', '<script>setTimeout(function(){window.print();},400)<\/script></body>')); w.document.close();
+      m.cerrar();
     };
-    m.box.querySelector('.r-mail').onclick = async function(){
-      var b = this, o = opts();
+    $('.r-mail').onclick = async function(){
+      var b = this;
       try {
+        var r = armar();
+        if(!r.n && !r.extras) { alert('No elegiste ninguna evolución ni tabla.'); return; }
         var email = await _mailPacienteAsegurado(p); if(!email) return;
-        b.disabled = true; msg('⏳ Armando el resumen…');
-        var r = await _hcResumenHTML(o);
-        if(!r.n) { b.disabled = false; msg(''); alert('No hay evoluciones en ese período.'); return; }
-        if(!confirm('¿Enviar el resumen de historia clínica (' + r.n + ' evolucion' + (r.n === 1 ? '' : 'es') + ') a ' + email + '?\n\nSale desde tu Gmail, con el PDF adjunto.')) { b.disabled = false; msg(''); return; }
-        msg('⏳ Pasando a PDF…');
+        var qu = r.n ? r.n + ' evolucion' + (r.n === 1 ? '' : 'es') : 'sin evoluciones';
+        if(!confirm('¿Enviar el resumen de historia clínica (' + qu + ') a ' + email + '?\n\nSale desde tu Gmail, con el PDF adjunto.')) return;
+        b.disabled = true; msg('⏳ Pasando a PDF…');
         var file = await _informeAPdf({ archivo: 'Resumen_HC', fn: function(){ return r.html; } });
         msg('⏳ Enviando…');
-        await _enviarDocPorMail({ tipo:'material', p:p, texto:'', doc:null, filename:'', materiales:[], extras:[file], resumen:['Resumen de historia clínica (' + r.n + ' evoluciones)'], btn:b, okTxt:'Resumen de historia clínica enviado con el PDF adjunto' });
+        await _enviarDocPorMail({ tipo:'material', p:p, texto:'', doc:null, filename:'', materiales:[], extras:[file], resumen:[($('.r-tit').value.trim() || 'Resumen de historia clínica') + ' (' + qu + ')'], btn:b, okTxt:'Resumen de historia clínica enviado con el PDF adjunto' });
         msg(''); m.cerrar();
       } catch(e) { b.disabled = false; msg(''); alert('No se pudo enviar: ' + e.message); }
     };
@@ -39094,6 +39218,33 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
 })();
 </script>
 <style>
+.rh-grid{display:grid;grid-template-columns:400px 1fr;gap:16px;align-items:start}
+@media(max-width:900px){.rh-grid{grid-template-columns:1fr}}
+.rh-izq{max-height:78vh;overflow:auto;padding-right:6px}
+.rh-lb{display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em;margin-bottom:10px}
+.rh-lb textarea,.rh-lb input[type=text]{text-transform:none;letter-spacing:0;font-weight:400;color:#1e293b}
+.rh-chk{display:flex;align-items:flex-start;gap:8px;font-size:13px;margin:6px 0;cursor:pointer;line-height:1.35}
+.rh-chk,.rh-it,.rh-sec-h{text-transform:none!important;letter-spacing:0!important;font-weight:500;color:#1f2937}
+.rh-izq{padding-left:2px}
+.rh-chk input,.rh-it input{width:15px;height:15px;accent-color:var(--teal);flex-shrink:0;margin-top:1px}
+.rh-mini{border:1px dashed #cbd5e1;background:#fff;border-radius:8px;padding:4px 9px;font-size:12px;color:#475569;cursor:pointer;font-family:inherit}
+.rh-mini:hover{border-color:var(--teal);color:var(--teal)}
+.rh-sec{border:1px solid #e5e7eb;border-radius:10px;margin:8px 0;padding:7px 9px;background:#fbfdff}
+.rh-sec-h{display:flex;align-items:center;gap:6px;font-size:13px;flex-wrap:wrap}
+.rh-n{font-size:11px;color:#94a3b8;font-weight:600}
+.rh-q{margin-left:auto;display:inline-flex;gap:3px}
+.rh-q button{border:1px solid #e2e8f0;background:#fff;border-radius:6px;font-size:11px;padding:2px 7px;cursor:pointer;color:#475569;font-family:inherit}
+.rh-q button:hover{border-color:var(--teal);color:var(--teal)}
+.rh-items{max-height:170px;overflow:auto;margin-top:5px;display:flex;flex-direction:column;gap:1px}
+.rh-sec[data-t=lab] .rh-items,.rh-sec[data-t=ant] .rh-items,.rh-sec[data-t=est] .rh-items{flex-direction:row;flex-wrap:wrap;gap:4px}
+.rh-it{display:flex;align-items:flex-start;gap:6px;font-size:12px;padding:3px 4px;border-radius:6px;cursor:pointer;line-height:1.3}
+.rh-sec[data-t=lab] .rh-it,.rh-sec[data-t=ant] .rh-it,.rh-sec[data-t=est] .rh-it{border:1px solid #e5e7eb;background:#fff}
+.rh-it:hover{background:#f1f5f9}
+.rh-it i{color:#64748b;font-style:normal}
+.rh-vacio,.rh-cargando{font-size:12px;color:#94a3b8;margin-top:4px}
+.rh-der{position:sticky;top:0}
+.rh-prev-t{font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px}
+.r-prev{width:100%;height:76vh;border:1px solid #e2e8f0;border-radius:10px;background:#fff}
 .dato-copiar{cursor:copy;border-radius:6px;padding:1px 5px;margin-left:-5px;transition:background .15s}
 .dato-copiar:hover{background:var(--blue-light,#e8f1fb);color:var(--blue,#1f6aab)}
 .dato-copiar.chico{font-size:11.5px;color:var(--text-soft,#64748b);display:inline-block;margin-top:3px}
@@ -46462,7 +46613,16 @@ input.fe-nat{position:absolute!important;right:4px;bottom:0;width:1px!important;
     if(!dni || window._readonlyMode || !b || b.offsetParent === null || b.disabled || (window._evolDiferida && window._evolDiferida.dni === dni)) return oG.apply(self, args);
     if(document.getElementById('dif_preg')) return;
     var p = document.createElement('div'); p.id = 'dif_preg';
-    p.innerHTML = '<div class="dp-t">🕓 ¿Es carga diferida?</div><div class="dp-b"><button type="button" class="dp-no">No, guardar</button><button type="button" class="dp-si">Sí, carga diferida</button></div>';
+    var ah = new Date(), p2 = function(n){ return String(n).padStart(2, '0'); };
+    var hoyIso = ah.getFullYear() + '-' + p2(ah.getMonth() + 1) + '-' + p2(ah.getDate());
+    var turnoHoy = '';
+    try { var T = window.turnos || {}, pa = pacienteActual, nn = function(t){ return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); };
+      Object.keys(T).forEach(function(k){ if(k.slice(0, 11) !== hoyIso + '_') return; var t = T[k] || {}; if(t.cancelado || t.estado === 'cancelado') return;
+        if(String(t.dni_paciente || '') === dni || nn(t.paciente) === nn((pa.apellido || '') + ', ' + (pa.nombre || ''))) turnoHoy = k.split('_')[1]; }); } catch(_){}
+    p.innerHTML = '<div class="dp-t">💾 Guardar evolución</div>'
+      + '<div class="dp-cuando"><span>📅 Se guarda con fecha <b>hoy ' + p2(ah.getDate()) + '/' + p2(ah.getMonth() + 1) + ' · ' + p2(ah.getHours()) + ':' + p2(ah.getMinutes()) + ' h</b></span>' + (turnoHoy ? '<span class="dp-turno">✓ turno de hoy ' + turnoHoy + '</span>' : '') + '</div>'
+      + '<button type="button" class="dp-no">✓ Guardar <small>Enter</small></button>'
+      + '<button type="button" class="dp-si">🕓 Es de otro día (carga diferida)</button>';
     document.body.appendChild(p);
     var r = b.getBoundingClientRect();
     p.style.top = (r.bottom + 6) + 'px'; p.style.left = Math.max(8, r.right - p.offsetWidth) + 'px';
@@ -46472,7 +46632,7 @@ input.fe-nat{position:absolute!important;right:4px;bottom:0;width:1px!important;
     p._k = function(e){
       if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); cerrar(); }
       else if(e.key === 'Enter'){ e.preventDefault(); e.stopPropagation(); seguir(false); }
-      else if(e.key === 'd' || e.key === 'D' || e.key === 's' || e.key === 'S'){ if(!(e.ctrlKey || e.metaKey)){ e.preventDefault(); e.stopPropagation(); seguir(true); } }
+      else if(e.key === 'd' || e.key === 'D'){ if(!(e.ctrlKey || e.metaKey)){ e.preventDefault(); e.stopPropagation(); seguir(true); } }
     };
     document.addEventListener('keydown', p._k, true);
     setTimeout(function(){ document.addEventListener('mousedown', function f(e){ var q = document.getElementById('dif_preg'); if(!q){ document.removeEventListener('mousedown', f, true); return; } if(!q.contains(e.target)){ cerrar(); document.removeEventListener('mousedown', f, true); } }, true); }, 0);
@@ -46481,12 +46641,16 @@ input.fe-nat{position:absolute!important;right:4px;bottom:0;width:1px!important;
 })();
 </script>
 <style>
-#dif_preg{position:fixed;z-index:100050;background:#fff7ed;border:2px solid #f59e0b;border-radius:12px;padding:9px 11px;box-shadow:0 8px 24px rgba(217,119,6,.25);font-family:var(--font-main)}
-#dif_preg .dp-t{font:700 13px var(--font-main);color:#b45309;margin-bottom:7px}
-#dif_preg .dp-b{display:flex;gap:6px}
-#dif_preg button{border-radius:8px;padding:7px 12px;font:700 12.5px var(--font-main);cursor:pointer}
-#dif_preg .dp-no{background:#fff;border:1.5px solid #fdba74;color:#92400e}
-#dif_preg .dp-si{background:#d97706;border:1.5px solid #d97706;color:#fff}
+#dif_preg{position:fixed;z-index:100050;background:#fff;border:2px solid var(--teal,#0f8f91);border-radius:12px;padding:10px 12px;box-shadow:0 10px 28px rgba(15,23,42,.18);font-family:var(--font-main);display:flex;flex-direction:column;gap:7px;min-width:250px}
+#dif_preg .dp-t{font:700 13px var(--font-main);color:#0f766e}
+#dif_preg .dp-cuando{font-size:12.5px;color:#334155;display:flex;flex-direction:column;gap:2px}
+#dif_preg .dp-turno{font-size:11.5px;color:#15803d;font-weight:600}
+#dif_preg button{border-radius:9px;font-family:var(--font-main);cursor:pointer}
+#dif_preg .dp-no{background:var(--teal,#0f8f91);border:none;color:#fff;font-weight:800;font-size:14px;padding:9px 14px}
+#dif_preg .dp-no small{font-weight:500;opacity:.75;font-size:10.5px;margin-left:6px}
+#dif_preg .dp-no:focus{outline:3px solid rgba(15,143,145,.3)}
+#dif_preg .dp-si{background:none;border:none;color:#64748b;font-size:12px;font-weight:600;padding:2px 4px;text-decoration:underline;text-underline-offset:2px}
+#dif_preg .dp-si:hover{color:#b45309}
 </style>
 
 <script>
@@ -49213,6 +49377,8 @@ document.addEventListener('click', async function(e){
     if(box && box !== bar) box.classList.add('evol-prox-box');
     var ed = document.querySelector('.btn-edit-header:not(.cop-btn)'), cp = document.querySelector('.btn-edit-header.cop-btn');
     [ed, cp].forEach(function(b){ if(b && b.parentNode !== bar){ b.classList.add('btn-previas'); bar.insertBefore(b, g); } });
+    var bCamb = bar.querySelector('button[onclick^="abrirAuditoria"]'); if(bCamb) bCamb.style.display = 'none';
+    if(!document.getElementById('evol_reshc_btn')){ var rb = document.createElement('button'); rb.type = 'button'; rb.id = 'evol_reshc_btn'; rb.className = 'btn-previas'; rb.innerHTML = '🖨 Resumen HC'; rb.title = 'Resumen de historia clínica: elegís evoluciones, laboratorios, antropometrías y estudios, con vista previa'; rb.onclick = function(){ hcResumenAbrir(); }; bar.insertBefore(rb, g); }
     if(ed && !ed._ren){ ed._ren = 1; ed.innerHTML = '✏️ Datos clínicos'; ed.title = 'Editar datos clínicos: diagnósticos, medicación, hábitos…'; }
     document.querySelectorAll('.evh-acc').forEach(function(a){ if(!a.children.length) a.remove(); });
     // Un solo botón "Cargar" con Carga diferida y Evolución histórica
@@ -49231,11 +49397,18 @@ document.addEventListener('click', async function(e){
       m.querySelector('[data-a="his"]').onclick = function(){ m.style.display = 'none'; abrirCargaEvolucionHistorica(); };
       document.addEventListener('click', function(){ m.style.display = 'none'; });
     }
-    // AppDipo: etiqueta al lado del nombre (como la obra social), no botón
-    var ad = document.getElementById('evol_appdipo_btn'), cab = document.querySelector('.evol-paciente-header'), os = document.getElementById('evol_os');
-    var fal = document.getElementById('evol_faltan');
-    if(ad && cab && (ad.parentNode !== cab || (fal && fal.parentNode === cab && ad.previousElementSibling !== fal))){ ad.classList.remove('btn-previas'); ad.classList.add('appdipo-chip'); if(fal && fal.parentNode === cab) fal.after(ad); else if(os && os.nextSibling) cab.insertBefore(ad, os.nextSibling); else cab.appendChild(ad); }
+    // Apps del paciente (AppDipo y las que vengan): a la derecha del mail, en la línea del nombre
+    var ad = document.getElementById('evol_appdipo_btn'), mail = document.getElementById('evol_mail');
+    var apps = document.getElementById('evol_apps');
+    if(mail && !apps){ apps = document.createElement('span'); apps.id = 'evol_apps'; apps.className = 'evol-apps'; mail.after(apps); }
+    if(apps && mail && apps.previousElementSibling !== mail) mail.after(apps);
+    if(ad && apps && ad.parentNode !== apps){ ad.classList.remove('btn-previas'); ad.classList.add('appdipo-chip'); apps.appendChild(ad); }
     if(ad){ var tx = (document.getElementById('evol_appdipo_txt') || {}).textContent || ''; ad.classList.toggle('activo', !!tx && !/no activo/.test(tx)); }
+    var pend = document.querySelector('.evh-pendientes-wrap');
+    if(pend) pend.classList.add('pend-en-barra');
+    var orden = [pend, document.querySelector('.evol-cargar-wrap'), document.querySelector('.evol-prox-box'), ed, document.getElementById('evol_reshc_btn'), cp, bar.querySelector('button[onclick^="abrirPrevias"]'), g].filter(Boolean);
+    var bien = orden.every(function(el, i){ return el.parentNode === bar && (i === 0 || (orden[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)); });
+    if(!bien){ var foco = document.activeElement; orden.forEach(function(el){ bar.appendChild(el); }); if(foco && foco.focus && document.contains(foco)) try { foco.focus(); } catch(_){} }
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', armar); else armar();
   setInterval(armar, 1500);
@@ -49243,7 +49416,12 @@ document.addEventListener('click', async function(e){
 </script>
 <style>
 .evol-topbar > div.evol-acciones{flex:1 1 100%!important;margin-left:0!important;justify-content:flex-start!important}
-.evol-acciones .evol-prox-box{margin-left:auto!important;flex:0 0 auto!important}
+.evol-acciones .evol-prox-box{margin-left:0!important;flex:0 0 auto!important}
+.evol-acciones .evol-cargar-wrap{margin-left:auto}
+.evol-acciones .pend-en-barra{flex:1 1 300px;width:auto;min-width:0;margin-right:8px}
+.evol-acciones .pend-en-barra .evh-pendientes-lista{max-height:44px}
+.evol-apps{display:inline-flex;gap:6px;align-items:center}
+.evol-apps:empty{display:none}
 .evol-acciones .btn-edit-header{align-self:center;margin:0}
 /* Editor: sin botón de Frases ni la ayuda de teclas (las frases con / siguen andando); Copiar al final, a la derecha */
 .evol-toolbar .fr-btn,.evol-toolbar .atajos-ayuda{display:none!important}
