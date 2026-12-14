@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-14-2230';</script>
+  <script>var URCYM_BUILD = '2026-12-14-2300';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -16666,7 +16666,6 @@ function renderPendientes() {
 async function borrarPendiente(id) {
   const pe = _pendientesActual.find(function(p){ return p.id === id; });
   if(!pe) return;
-  if(!confirm('¿Borrar el pendiente "' + pe.texto + '"?')) return;
   try {
     let r = await sb.from('paciente_pendientes').delete().eq('id', id).select();
     if(r.error || !(r.data && r.data.length)) {   // sin permiso para borrar: queda cerrado y marcado como borrado
@@ -16747,42 +16746,53 @@ function renderAlertasPaciente() {
   try {
     const c = evolClinicaSnapshot?.clinica || {};
 
-    // Presión arterial nunca registrada
+    // Sugerencias cortas: qué datos o estudios faltan o el paciente nunca tuvo (según sus diagnósticos)
+    const dx = function(k){ return !!c['dx_' + k]; };
+    const hayLab = function(keys){ try { if(typeof labDatos === 'undefined' || !labDatos || !labDatos.filas) return false;
+      return [].concat(keys).some(function(k){ if(k === 'LPA' && Array.isArray(labDatos.lpa) && labDatos.lpa.some(function(x){ return x && x.valor; })) return true;
+        const fi = LAB_FILAS.findIndex(function(f){ return f.key === k; }); return fi >= 0 && (labDatos.filas[fi] || []).some(function(v){ return String(v || '').trim(); }); }); } catch(_){ return false; } };
+    const hayEst = function(pref){ try { if(typeof estDatos === 'undefined' || !estDatos || !estDatos.filas) return false;
+      return EST_FILAS.some(function(f, fi){ return f.key && f.key.indexOf(pref) === 0 && (estDatos.filas[fi] || []).some(function(v){ return String(v || '').trim(); }); }); } catch(_){ return false; } };
+    const algunLab = (function(){ try { return typeof labDatos !== 'undefined' && labDatos && (labDatos.filas || []).some(function(r){ return (r || []).some(function(v){ return String(v || '').trim(); }); }); } catch(_){ return false; } })();
+    const add = function(t){ if(alertas.indexOf(t) < 0) alertas.push(t); };
     const taActualCargada = parseFloat(document.getElementById('evol_ta1s')?.value) || parseFloat(document.getElementById('evol_ta2s')?.value);
-    if(!taActualCargada && !(_ultimaTAHist.dni === p.dni && _ultimaTAHist.sis)) {
-      alertas.push('No hay ningún valor de presión arterial registrado — considerá tomarla hoy.');
-    }
-    // Datos de contacto
-    if(!p.telefono && !p.email) {
-      alertas.push('Faltan datos de contacto (teléfono / email) — completalos en la ficha del paciente.');
-    }
-    // Diagnósticos
+    if(!taActualCargada && !(_ultimaTAHist.dni === p.dni && _ultimaTAHist.sis)) add('sin TA registrada');
     const tieneDx = Object.keys(c).some(k => k.startsWith('dx_') && c[k]);
-    if(!tieneDx) {
-      alertas.push('Sin diagnósticos cardiometabólicos cargados.');
+    if(!tieneDx) add('sin diagnósticos');
+    if(!c.tabaquismo) add('sin tabaquismo');
+    const pesoActual = document.getElementById('evol_peso')?.value, tallaActual = document.getElementById('evol_talla')?.value;
+    let imcPrevio = null; try { imcPrevio = getUltimoValorAnt('IMC'); } catch(e2) { imcPrevio = null; }
+    if(!pesoActual && !tallaActual && !imcPrevio) add('sin peso/talla');
+    if(!p.telefono && !p.email) add('sin teléfono ni mail');
+    if(!algunLab) add('nunca tuvo laboratorio');
+    else if(!hayLab('LPA')) add('nunca Lp(a)');
+    if(dx('hta') || dx('hta2')){
+      if(!hayEst('mapa_')) add('HTA sin MAPA');
+      if(!hayEst('ecg_')) add('HTA sin ECG');
+      if(!hayEst('eco_')) add('HTA sin ecocardiograma');
+      if(!hayLab(['RAC','AlbUr'])) add('sin RAC (albuminuria)');
     }
-    // Tabaquismo nunca preguntado (distinto de "nunca fumó", que sí es un dato cargado)
-    if(!c.tabaquismo) {
-      alertas.push('Sin datos de tabaquismo registrados — completalos en Hábitos.');
+    if(dx('dbt2') || dx('dbt1') || dx('dbt_otro')){
+      if(!hayEst('fdo_')) add('DBT sin fondo de ojo');
+      if(!hayLab(['RAC','AlbUr'])) add('sin RAC (albuminuria)');
+      if(algunLab && !hayLab('HbA1c')) add('DBT sin HbA1c');
     }
-    // Antropometría
-    const pesoActual = document.getElementById('evol_peso')?.value;
-    const tallaActual = document.getElementById('evol_talla')?.value;
-    let imcPrevio = null;
-    try { imcPrevio = getUltimoValorAnt('IMC'); } catch(e2) { imcPrevio = null; }
-    if(!pesoActual && !tallaActual && !imcPrevio) {
-      alertas.push('Sin peso/talla registrados en ninguna consulta.');
+    if(dx('dis') || dx('atero_subcl')){
+      if(algunLab && !hayLab('ApoB')) add('dislipemia sin ApoB');
+      if(!hayEst('dop_')) add('sin doppler carotídeo');
     }
-    // Antecedentes ginecoobstétricos (solo pacientes mujeres)
+    if(dx('obe') || dx('sob')){
+      if(!hayLab(['PctGrasa']) && !(function(){ try { return getUltimoValorAnt('% Grasa') || getUltimoValorAnt('PctGrasa'); } catch(_){ return null; } })()) add('sin composición corporal');
+      if(!hayEst('ecoabd_') && !hayEst('elas_')) add('sin eco abdominal');
+    }
+    if(dx('masld') && !hayEst('elas_')) add('MASLD sin elastografía');
+    if(dx('erc') && !hayLab(['RAC','AlbUr'])) add('sin RAC (albuminuria)');
+    if((dx('obe') || dx('hta')) && !dx('sahos') && !hayEst('psg_')) add('sin evaluación de SAHOS');
     if(calcSexoPaciente() === 'F') {
       const GIN_DX_KEYS = ['pe','rciu','ppt','sop','dbtg','htag','ms_gineco','menopausia','macrosomia'];
-      const tieneDxGineco = GIN_DX_KEYS.some(k => c['dx_'+k]);
-      const tieneGpac = [c.gpac_g,c.gpac_p,c.gpac_a,c.gpac_c].some(v => v != null && v !== '');
-      const tieneNotasGineco = !!c.gineco_notas;
-      if(!tieneDxGineco && !tieneGpac && !tieneNotasGineco) {
-        alertas.push('Sin antecedentes ginecoobstétricos registrados — completalos en la pestaña Ginecológicos.');
-      }
-      if(!c.mac_metodo && !c.dx_menopausia) alertas.push('Sin método anticonceptivo (MAC) registrado — completalo en la pestaña Ginecológicos.');
+      const tieneGin = GIN_DX_KEYS.some(k => c['dx_'+k]) || [c.gpac_g,c.gpac_p,c.gpac_a,c.gpac_c].some(v => v != null && v !== '') || !!c.gineco_notas;
+      if(!tieneGin) add('sin antecedentes ginecoobstétricos');
+      if(!c.mac_metodo && !c.dx_menopausia) add('sin MAC');
     }
   } catch(e) {
     console.error('renderAlertasPaciente:', e);
@@ -49569,18 +49579,20 @@ document.addEventListener('click', async function(e){
       var items = Array.prototype.map.call(sl.querySelectorAll('.alerta-item'), function(x){ return x.textContent.trim(); }).filter(Boolean);
       if(!items.length) items = Array.prototype.map.call(sl.children, function(x){ return x.textContent.trim(); }).filter(Boolean);
       sc.style.display = ''; sc.classList.toggle('ok', !items.length);
-      var html = items.length ? '💡 <b>Sugerencias:</b> ' + items.map(function(t){ return _esc(t.replace(/\.$/, '')); }).join(' · ') + '.' : '✓ Sin sugerencias';
+      var html = items.length ? '💡 <b>Sugerencias:</b> ' + items.map(function(t){ return _esc(t.replace(/\.$/, '')); }).join(' · ') : '✓ Sin sugerencias';
       if(sc._h !== html){ sc._h = html; sc.innerHTML = html; }
       if(!av._clic){ av._clic = 1; av.addEventListener('click', function(e){ var f = e.target.closest('.evol-faltan'); if(!f || f.classList.contains('ok')) return; var abrir = !f.classList.contains('abierto'); av.querySelectorAll('.evol-faltan').forEach(function(x){ x.classList.toggle('abierto', abrir && !x.classList.contains('ok')); }); }); }
     }
     // ⏱ Reloj de la consulta: desde que se abrió la evolución de este paciente (tocá para reiniciar)
     var rel = document.getElementById('evol_reloj');
     if(!rel){ rel = document.createElement('button'); rel.type = 'button'; rel.id = 'evol_reloj'; rel.className = 'evol-reloj'; rel.title = 'Tiempo desde que abriste esta evolución · tocá para reiniciar';
-      rel.onclick = function(){ var d = pacienteActual && String(pacienteActual.dni); if(d){ window._evolInicio[d] = Date.now(); armar(); } }; }
-    window._evolInicio = window._evolInicio || {};
+      rel.onclick = function(){ var d = pacienteActual && String(pacienteActual.dni); if(d){ window._evolInicio[d] = Date.now(); try { sessionStorage.setItem('urcym_reloj', JSON.stringify(window._evolInicio)); } catch(_){} armar(); } }; }
+    if(!window._evolInicio){ try { window._evolInicio = JSON.parse(sessionStorage.getItem('urcym_reloj') || '{}') || {}; } catch(_){ window._evolInicio = {}; } }
+    var guardarReloj = function(){ try { sessionStorage.setItem('urcym_reloj', JSON.stringify(window._evolInicio)); } catch(_){} };
     var pagEv = document.getElementById('page-evolucion'), dniR = (typeof pacienteActual !== 'undefined' && pacienteActual) ? String(pacienteActual.dni) : '';
     if(dniR && pagEv && pagEv.classList.contains('active')){
-      if(window._evolRelojDni !== dniR){ window._evolRelojDni = dniR; if(!window._evolInicio[dniR] || Date.now() - window._evolInicio[dniR] > 4 * 3600e3) window._evolInicio[dniR] = Date.now(); }
+      if(window._evolRelojDni !== dniR){ window._evolRelojDni = dniR; if(!window._evolInicio[dniR] || Date.now() - window._evolInicio[dniR] > 4 * 3600e3){ window._evolInicio[dniR] = Date.now(); guardarReloj(); } }
+      if(!window._sugT || Date.now() - window._sugT > 3000){ window._sugT = Date.now(); try { if(typeof renderAlertasPaciente === 'function') renderAlertasPaciente(); } catch(_){} }
       var mins = Math.floor((Date.now() - window._evolInicio[dniR]) / 60000);
       var tR = '⏱ ' + (mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + String(mins % 60).padStart(2, '0'));
       if(rel.textContent !== tR) rel.textContent = tR;
@@ -49608,11 +49620,12 @@ document.addEventListener('click', async function(e){
 .evol-apps{display:inline-flex;gap:6px;align-items:center}
 #evol_alertas_wrap{display:none!important}
 .evol-avisos .evol-faltan:not(.ok):hover{filter:brightness(.97)}
-.evol-avisos{flex:1 1 100%;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.evol-avisos .evol-faltan{flex:0 1 auto!important;max-width:none!important;-webkit-line-clamp:1;cursor:pointer}
+.evol-avisos{flex:1 1 100%;display:flex;align-items:flex-start;gap:6px;flex-wrap:nowrap;min-width:0}
+.evol-avisos .evol-faltan{flex:1 1 0!important;min-width:0;max-width:none!important;-webkit-line-clamp:1;cursor:pointer}
 .evol-avisos .evol-faltan.abierto{-webkit-line-clamp:unset;display:block}
 .evol-sugtxt{background:#fffdf5!important;border-color:#f3e2b3!important;color:#92400e!important}
 .evol-avisos .evol-faltan.ok{cursor:default;flex:0 0 auto!important}
+.evol-avisos .evol-faltan:not(.ok){max-width:fit-content!important}
 .evol-faltan.ok,.evol-sug.ok .evol-sug-b{background:#f0fdf4!important;border-color:#dcfce7!important;color:#16a34a!important;font-weight:600}
 .evol-sug.ok .evol-sug-b{cursor:default;font-size:11px;padding:3px 9px}
 .evol-sug{position:relative;display:inline-block}
