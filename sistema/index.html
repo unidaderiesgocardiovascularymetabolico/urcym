@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-14-1930';</script>
+  <script>var URCYM_BUILD = '2026-12-14-2230';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -12487,6 +12487,8 @@ async function guardarEvolucion() {
     proxima_consulta_dias: parseInt(document.getElementById('evol_prox_dias')?.value)||null,
     proxima_consulta_fecha: (function(){ const d=parseInt(document.getElementById('evol_prox_dias')?.value); if(!d) return null; const f=new Date(); f.setDate(f.getDate()+d); return f.toISOString().slice(0,10); })()
   };
+  // Consulta de hoy con turno: queda con la hora del turno (la hora real de carga queda en creado_at)
+  if(window._evolHoraTurno){ try { var _hm = String(window._evolHoraTurno).split(':'), _ft = new Date(); _ft.setHours(+_hm[0], +_hm[1], 0, 0); if(_ft.getTime() <= Date.now()){ _baseInsert.fecha_hora = _ft.toISOString(); ultimaEvolucionMap[p.dni] = _baseInsert.fecha_hora; } } catch(_){} window._evolHoraTurno = null; }
   if(window._evolDiferidaAplicar) window._evolDiferidaAplicar(_baseInsert, p.dni);
   // Tomas 4 y 5 y brazo: solo si se usaron (si la base todavía no tiene esas columnas, se guarda sin ellas;
   // igual quedan escritas en el texto de la evolución)
@@ -16655,8 +16657,28 @@ function renderPendientes() {
     return '<div class="pendiente-item" data-id="'+pe.id+'">' +
       '<input type="checkbox" onclick="resolverPendiente('+pe.id+')"/>' +
       '<span>'+escHtml(pe.texto)+'</span>' +
+      '<button type="button" class="pend-borrar" title="Borrar (si lo agregaste por error)" onclick="event.stopPropagation();borrarPendiente('+pe.id+')">🗑</button>' +
     '</div>';
   }).join('');
+}
+
+// Borrar un pendiente cargado por error (no es "resuelto": desaparece)
+async function borrarPendiente(id) {
+  const pe = _pendientesActual.find(function(p){ return p.id === id; });
+  if(!pe) return;
+  if(!confirm('¿Borrar el pendiente "' + pe.texto + '"?')) return;
+  try {
+    let r = await sb.from('paciente_pendientes').delete().eq('id', id).select();
+    if(r.error || !(r.data && r.data.length)) {   // sin permiso para borrar: queda cerrado y marcado como borrado
+      r = await sb.from('paciente_pendientes').update({ resuelto: true, resuelto_en: new Date().toISOString(), texto: '[borrado] ' + pe.texto }).eq('id', id);
+      if(r.error) throw r.error;
+    }
+    _pendientesActual = _pendientesActual.filter(function(p){ return p.id !== id; });
+    renderPendientes();
+  } catch(e) {
+    console.error('borrarPendiente:', e);
+    alert('No se pudo borrar el pendiente. Probá de nuevo.');
+  }
 }
 
 async function agregarPendiente() {
@@ -26024,19 +26046,23 @@ window._dspAbrirLista=function(){
     if(cerrado) return x + '<div class="mv2-cerr">🏛 ' + E(cerrado.txt) + '</div></button>';
     var hz = M.busca ? huecos(ds, dd) : null;
     if(M.busca) x = x.replace('class="mv-c mv2', 'class="mv-c mv2' + (hz && hz.length ? ' mv-ok' : ' mv-dim'));
-    x += '<div class="mv2-bars">';
+    // Cada persona en un renglón, con lo que hace en palabras: "9–13 Consultorio · 17–20 Video"
+    x += '<div class="mv3">';
     ps.forEach(function(p){
-      var L = dd.cols[p] || [];
-      x += '<div class="mv2-f"><i style="color:' + PC[p] + '">' + INI[p] + '</i><div class="mv2-bar">' + L.map(function(b){ return seg(b, p); }).join('') + '</div></div>';
+      var L = (dd.cols[p] || []).slice().sort(function(a, b){ return t2m(a.f) - t2m(b.f); });
+      var aus = L.find(function(b){ return b.aus && t2m(b.f) <= H0 && t2m(b.t) >= H1; });
+      var chips = aus ? '<span class="mv3-ch aus">No atiende</span>'
+        : L.length ? L.map(function(b){ var cls = b.aus ? 'aus' : b.imp ? 'imp' : b.rem ? 'rem' : 'pres';
+            return '<span class="mv3-ch ' + cls + '" style="--c:' + (PC[p] || '#64748b') + '" title="' + E(hh(b.f) + '–' + hh(b.t) + ' · ' + b.txt) + '">' + hh(b.f) + '–' + hh(b.t) + ' ' + E(b.aus ? 'no atiende' : b.imp ? b.txt : corto(b.txt)) + '</span>'; }).join('')
+        : '<span class="mv3-libre">libre</span>';
+      x += '<div class="mv3-f"><i style="background:' + PC[p] + '">' + INI[p] + '</i><div class="mv3-chs">' + chips + '</div></div>';
     });
-    if(hz && hz.length){
-      x += '<div class="mv2-f mv2-j mv2-hz"><i title="Hueco que buscaste">🔎</i><div class="mv2-bar">' + hz.map(function(r){ return '<b class="mv2-s libre" style="left:' + (r[0] / NSL * 100) + '%;width:' + ((r[1] - r[0]) / NSL * 100) + '%" title="Libre de ' + hSl(r[0]) + ' a ' + hSl(r[1]) + '"></b>'; }).join('') + '</div></div>';
-    } else if(ps.length > 1 && !M.busca){
-      var lj = libresJuntos(dd, ps);
-      x += '<div class="mv2-f mv2-j"><i title="Los dos libres">♥</i><div class="mv2-bar">' + lj.map(function(r){ return '<b class="mv2-s libre" style="left:' + (r[0] / NSL * 100) + '%;width:' + ((r[1] - r[0]) / NSL * 100) + '%" title="Los dos libres de ' + hh(Math.floor((H0 + r[0] * PASO) / 60) + ':' + String((H0 + r[0] * PASO) % 60).padStart(2, '0')) + ' a ' + hh(Math.floor((H0 + r[1] * PASO) / 60) + ':' + String((H0 + r[1] * PASO) % 60).padStart(2, '0')) + '"></b>'; }).join('') + '</div></div>';
+    dd.inst.forEach(function(i){ x += '<div class="mv3-inst">🏛 ' + E(i.txt) + ' ' + hh(i.f) + '–' + hh(i.t) + '</div>'; });
+    if(ps.length > 1 && !M.busca){
+      var lj = libresJuntos(dd, ps).filter(function(r){ return r[1] - r[0] < NSL; });
+      if(lj.length) x += '<div class="mv3-juntos">♥ Libres los dos: ' + lj.map(function(r){ return hSl(r[0]) + '–' + hSl(r[1]); }).join(', ') + '</div>';
     }
-    dd.inst.forEach(function(i){ var l = pos(i.f), w = Math.max(2, pos(i.t) - l); x += '<b class="mv2-inst" style="left:calc(14px + (100% - 14px) * ' + (l / 100) + ');width:calc((100% - 14px) * ' + (w / 100) + ')" title="' + E('🏛 ' + i.txt + ' · ' + hh(i.f) + '–' + hh(i.t)) + '"></b>'; });
-    x += '</div><div class="mv2-lug">' + ps.map(function(p){ var n = nombres(dd.cols[p] || []); return n ? '<span><b style="color:' + PC[p] + '">' + INI[p] + '</b> ' + E(n) + '</span>' : ''; }).join('') + '</div>';
+    x += '</div>';
     if(hz && hz.length) x += '<div class="mv2-hzt">🔎 ' + hz.map(function(r){ return hSl(r[0]) + '–' + hSl(r[1]); }).join(' · ') + '</div>';
     return x + '</button>';
   }
@@ -26153,7 +26179,7 @@ window._dspAbrirLista=function(){
     var box = document.getElementById('ag-mes'); if(!box) return;
     var hoyS = kd(new Date()), cnt = cuentaTurnos(), ps = profs(), sec = _esSecretariaLogueada();
     var d1 = new Date(M.y, M.m, 1), lun = getMonday(d1), fin = new Date(M.y, M.m + 1, 0);
-    var escala = '<div class="mv2-esc">' + [7, 12, 17, 21].map(function(hr){ return '<span style="left:' + pos(hr + ':00') + '%">' + hr + '</span>'; }).join('') + '</div>';
+    var escala = '';
     var nOk = 0;
     var x = barra() + '<div class="mv-grid mv2-grid"><div class="mv-h">' + DCORTO.map(function(d){ return '<div>' + d + escala + '</div>'; }).join('') + '</div>';
     var d = new Date(lun);
@@ -26167,11 +26193,11 @@ window._dspAbrirLista=function(){
     }
     x += '</div>';
     x += '<div class="mv-ley mv2-ley">'
-      + '<span>Cada renglón es una persona, de <strong>7 a 21 h</strong> (de izquierda a derecha):</span>'
-      + ps.map(function(p){ return '<span><i class="mv2-k" style="background:' + PC[p] + '"></i>' + (PROF_LBL[p] || p) + ' fuera de casa</span>' + (sec ? '' : '<span><i class="mv2-k rem" style="--c:' + PC[p] + '"></i>' + (PROF_LBL[p] || p) + ' desde casa</span>'); }).join('')
-      + '<span><i class="mv2-k libre0"></i>Libre</span>' + (ps.length > 1 ? '<span><i class="mv2-k libre"></i>♥ Los dos libres (1 h o más)</span>' : '')
-      + (sec ? '' : '<span><i class="mv2-k imp"></i>⭐ Importante</span>') + '<span><i class="mv2-k aus"></i>No atiende</span><span><i class="mv2-k inst"></i>Cierre</span>'
-      + '<span class="mv-ley-p">Abajo de cada día dice dónde. Pasá el mouse por una franja para el detalle · tocá un día para ir a esa semana</span></div>';
+      + ps.map(function(p){ return '<span><i class="mv3-k" style="background:' + PC[p] + '">' + INI[p] + '</i>' + (PROF_LBL[p] || p) + '</span>'; }).join('')
+      + '<span><span class="mv3-ch pres" style="--c:#64748b">9–13 Consultorio</span> fuera de casa</span>'
+      + (sec ? '' : '<span><span class="mv3-ch rem" style="--c:#64748b">17–20 Video</span> desde casa</span><span><span class="mv3-ch imp">⭐ Importante</span></span>')
+      + '<span><span class="mv3-ch aus">No atiende</span></span>' + (ps.length > 1 ? '<span class="mv3-juntos" style="margin:0">♥ horario en que los dos están libres</span>' : '')
+      + '<span class="mv-ley-p">Tocá un día para ir a esa semana</span></div>';
     box.innerHTML = x; engancharBarra(box);
     if(M.busca){ var n = box.querySelectorAll('.mv-c.mv-ok').length, ch = box.querySelector('.mv-bchip'); if(ch) ch.insertAdjacentHTML('beforeend', ' <b class="mv-bn">' + (n ? n + ' día' + (n > 1 ? 's' : '') + ' con lugar' : 'ningún día con lugar este mes') + '</b>'); }
     box.querySelectorAll('[data-mvd]').forEach(function(c){ c.onclick = function(){
@@ -26580,14 +26606,16 @@ window._dspAbrirLista=function(){
     var ds = proxHabil(hoyS()), its = delDia(ds).filter(function(it){ return !it.t.video; });
     var env = its.filter(function(it){ return it.t.recordatorio_wa; }).length, conf = its.filter(function(it){ return it.t.confirmado; }).length;
     var x = '<div class="rec-nav"><b>Turnos del ' + diaTxt(ds) + '</b><span class="rec-cnt">' + env + ' de ' + its.length + ' avisados · ' + conf + ' confirmaron</span><button type="button" class="rec-edit" data-redit="recordatorio">✏️ Editar mensaje</button></div>'
-      + '<p class="dsp-ayuda">Tocá <b>💬 Enviar</b>: se abre WhatsApp con el mensaje listo, lo mandás y acá queda tildado. Cuando responda <b>SÍ</b>, tocá <b>Confirmó?</b> (en la agenda queda un 👍); a los que no confirman conviene llamarlos. Además, <b>a todos los que tienen mail les llega un recordatorio por mail</b> el día anterior (📧).</p>';
+      + '<p class="dsp-ayuda">Tocá <b>💬 Enviar</b>: se abre WhatsApp con el mensaje listo, lo mandás y acá queda tildado. Cuando responda <b>SÍ</b>, tocá <b>Confirmó?</b> (en la agenda queda un 👍); a los que no confirman conviene llamarlos. Además, <b>a todos los que tienen mail les llega un recordatorio por mail</b> el día anterior a las 18 h (📧). Si falla, <b>📧 Mandar ahora</b> lo manda en el momento y el automático ya no sale.</p>';
     if(!its.length) return x + '<div class="dsp-vacio" style="padding:24px 0">No hay turnos ese día.</div>';
     its.forEach(function(it){
       var t = it.t, d = datos(t), ok = t.recordatorio_wa;
       x += '<div class="rec-it' + (ok ? ' a-atendido' : '') + '"><span class="rec-h">' + E(it.hora) + '</span><span class="rec-p"><b>' + E(t.paciente) + '</b><small>' + E(PROF_LBL[it.prof] || it.prof) + (d.tel ? ' · ' + E(d.tel) : '') + '</small></span>'
         + (ok ? '<span class="rec-ok">✓ Enviado ' + new Date(ok).toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit' }) + '</span>' : '')
         + (function(){ var me = R.mailEnv && R.mailEnv[it.k], pp = (typeof _agPacienteDeTurno === 'function') ? _agPacienteDeTurno(t) : null, tm = String((pp && pp.email) || t.email || '').trim();
-            return me ? '<span class="rec-mail ok" title="Recordatorio por mail enviado">📧 mail enviado</span>' : (tm ? '<span class="rec-mail" title="Se manda automáticamente el día anterior a ' + E(tm) + '">📧 se manda por mail</span>' : '<button type="button" class="rec-mail no" data-rmail="' + E(it.k) + '" title="Tocá para cargarle el mail (le llegan los recordatorios)">📧 sin mail · agregar</button>'); })()
+            var hm = function(x){ try { return new Date(x).toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false }); } catch(_){ return ''; } };
+            if(me) return '<span class="rec-mail ok" title="Recordatorio por mail enviado' + (R.mailEnv[it.k + '#manual'] ? ' a mano' : ' automático') + '">📧 mail enviado ' + hm(me) + '</span><button type="button" class="rec-mailb" data-rmailenv="' + E(it.k) + '" data-forzar="1" title="Volver a mandarle el recordatorio por mail">↻</button>';
+            return (tm ? '<span class="rec-mail" title="Sale automáticamente a las 18 h del día anterior, a ' + E(tm) + '">📧 sale a las 18 h</span><button type="button" class="rec-mailb" data-rmailenv="' + E(it.k) + '" title="Mandar ya el recordatorio por mail (el automático ya no sale)">📧 Mandar ahora</button>' : '<button type="button" class="rec-mail no" data-rmail="' + E(it.k) + '" title="Tocá para cargarle el mail (le llegan los recordatorios)">📧 sin mail · agregar</button>'); })()
         + '<span class="rec-acc">' + (d.wa ? '<button type="button" class="rec-env" data-renv="' + E(it.k) + '">' + (ok ? 'Reenviar' : '💬 Enviar') + '</button>' : '<button type="button" class="rec-sin rec-addtel" data-rtel="' + E(it.k) + '" title="Tocá para cargarle el celular">sin celular · agregar</button>')
         + '<button type="button" class="rec-tick" data-rtick="' + E(it.k) + '" title="' + (ok ? 'Desmarcar' : 'Marcar como avisado (si le avisaste por otro lado)') + '">' + (ok ? '↺' : '✓') + '</button>'
         + '<button type="button" class="rec-conf' + (t.confirmado ? ' on' : '') + '" data-rconf="' + E(it.k) + '" title="' + (t.confirmado ? 'Confirmó · tocá para desmarcar' : 'Marcá cuando responda SÍ') + '">' + (t.confirmado ? '👍 Confirmó' : 'Confirmó?') + '</button></span></div>';
@@ -26641,6 +26669,17 @@ window._dspAbrirLista=function(){
     body.querySelectorAll('[data-renv]').forEach(function(b){ b.onclick = function(){ var k = b.dataset.renv, p = k.split('_'), t = turnos[k]; if(!t) return; var d = datos(t);
       window.open('https://wa.me/' + d.wa + '?text=' + encodeURIComponent(armar('recordatorio', { k:k, t:t, hora:p[1], prof:p[2] || t.prof })), '_blank', 'noopener');
       t.recordatorio_wa = new Date().toISOString(); saveLocal(); render(); }; });
+    body.querySelectorAll('[data-rmailenv]').forEach(function(b){ b.onclick = async function(){
+      var k = b.dataset.rmailenv, t = turnos[k] || {}, forzar = b.dataset.forzar === '1';
+      if(!confirm((forzar ? '¿Volver a mandarle' : '¿Mandarle ahora') + ' el recordatorio por mail a ' + (t.paciente || 'este paciente') + '?' + (forzar ? '' : '\n\nEl automático de las 18 h ya no le va a salir.'))) return;
+      b.disabled = true; b.textContent = '⏳';
+      try {
+        var j = await _vidStaff({ accion:'staff_recordatorios', clave:k, forzar: forzar ? '1' : '' });
+        if(j.agenda_enviados){ R.mailEnv = R.mailEnv || {}; R.mailEnv[k] = new Date().toISOString(); R.mailEnv[k + '#manual'] = R.mailEnv[k]; if(window._atajoToast) _atajoToast('📧 Recordatorio enviado'); }
+        else if((j.agenda_sin_mail || []).length) alert('No tiene un mail válido cargado en la ficha.');
+        else alert('No se mandó: el turno está cancelado, es videollamada, la reserva no está pagada o ya pasó.');
+      } catch(e){ alert('No se pudo mandar: ' + (e.message || e)); }
+      render(); }; });
     body.querySelectorAll('[data-rtick]').forEach(function(b){ b.onclick = function(){ var t = turnos[b.dataset.rtick]; if(!t) return; if(t.recordatorio_wa) delete t.recordatorio_wa; else t.recordatorio_wa = new Date().toISOString(); saveLocal(); render(); }; });
     body.querySelectorAll('[data-rrep]').forEach(function(b){ b.onclick = function(){ var it = rp.find(function(x){ return x.k === b.dataset.rrep; }); if(!it) return; var d = datos(it.t);
       window.open('https://wa.me/' + d.wa + '?text=' + encodeURIComponent(armar('reprogramar', it, it.motivo)), '_blank', 'noopener');
@@ -35382,8 +35421,9 @@ ${profNombre?`<div class="prof"><span class="prof-name">${profNombre}</span>${pr
         <option value="Informe clínico">Informe clínico</option>
         <option value="Interconsulta">Interconsulta</option>
         <option value="Certificado médico">Certificado médico</option>
-        <option value="Otro">Otro</option>
+        <option value="Otro">Otro (escribís el título)</option>
       </select>
+      <input type="text" id="doclibre_tipo_otro" placeholder="Título del documento (ej.: Constancia de atención)" style="display:none;width:100%;margin-top:6px;padding:9px 12px;border-radius:10px;border:1.5px solid var(--border);font-family:var(--font-main);font-size:13px;color:var(--text);outline:none;box-sizing:border-box" oninput="_renderDocLibreHeader()">
     </div>
     <div class="form-group" style="margin-top:10px">
       <label>Contenido</label>
@@ -35434,6 +35474,7 @@ ${profNombre?`<div class="prof"><span class="prof-name">${profNombre}</span>${pr
         <input type="checkbox" id="doclibre_fecha_check" style="accent-color:#3089ca;width:15px;height:15px" checked>
         Incluir fecha
       </label>
+      <input type="datetime-local" id="doclibre_fecha_hora" title="Fecha y hora del documento (podés cambiarla)" onchange="_renderDocLibreHeader()" style="padding:5px 8px;border:1.5px solid var(--border);border-radius:8px;font-family:var(--font-main);font-size:12px;color:var(--text)">
       <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;font-weight:500">
         <input type="checkbox" id="doclibre_firma_check" style="accent-color:#3089ca;width:15px;height:15px">
         Incluir firma
@@ -35506,10 +35547,34 @@ ${profNombre?`<div class="prof"><span class="prof-name">${profNombre}</span>${pr
 // guarda el paciente activo cuando se abre el modal
 let _docLibrePaciente = null;
 
+// Título: el del menú, o el que se escribe si es "Otro"
+function _docLibreTipo() {
+  const sel = document.getElementById('doclibre_tipo'), otro = document.getElementById('doclibre_tipo_otro');
+  const v = sel ? sel.value : 'Documento';
+  if(otro) otro.style.display = v === 'Otro' ? '' : 'none';
+  if(v === 'Otro' && otro && otro.value.trim()) return otro.value.trim();
+  return v;
+}
+// Fecha y hora del documento: la elegida (por defecto, ahora)
+function _docLibreFecha() {
+  const el = document.getElementById('doclibre_fecha_hora');
+  let d = el && el.value ? new Date(el.value) : new Date();
+  if(isNaN(d.getTime())) d = new Date();
+  const p2 = function(n){ return String(n).padStart(2, '0'); };
+  return { d: d, iso: d.toISOString(), fecha: p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear(), hora: p2(d.getHours()) + ':' + p2(d.getMinutes()) };
+}
+function _docLibreFechaAhora() {
+  const el = document.getElementById('doclibre_fecha_hora'); if(!el) return;
+  const d = new Date(), p2 = function(n){ return String(n).padStart(2, '0'); };
+  el.value = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+}
+document.addEventListener('change', function(e){ if(e.target && e.target.id === 'doclibre_tipo'){ _docLibreTipo(); _renderDocLibreHeader(); if(e.target.value === 'Otro'){ const o = document.getElementById('doclibre_tipo_otro'); if(o) o.focus(); } } });
+
 function _renderDocLibreHeader() {
   const p = _docLibrePaciente;
   if(!p) return;
-  const hoy = fechaHoy ? fechaHoy() : new Date().toLocaleDateString('es-AR');
+  const _f = _docLibreFecha();
+  const hoy = _f.fecha + ' ' + _f.hora + ' h';
   const fnac = p.fecha_nacimiento || p.fnac || '';
   const edad = fnac ? edadDesde(fnac) : '';
   const fc = document.getElementById('doclibre_fecha_check');
@@ -35539,7 +35604,11 @@ function abrirDocumentoLibre(dni) {
     if(sc0) sc0.checked = false;
     const dc0 = document.getElementById('doclibre_direccion');
     if(dc0) dc0.value = 'ninguna';
+    _docLibreFechaAhora();
+    const ot0 = document.getElementById('doclibre_tipo_otro'); if(ot0) ot0.value = '';
   }
+  const _fh0 = document.getElementById('doclibre_fecha_hora'); if(_fh0 && !_fh0.value) _docLibreFechaAhora();
+  _docLibreTipo();
   _docLibrePaciente = p;
   _renderDocLibreHeader();
   const fc = document.getElementById('doclibre_fecha_check');
@@ -35569,8 +35638,8 @@ function volcarDocLibreAEvolucion() {
   if(!contenidoHtml || contenidoHtml === '<br>'){ alert('Escribí el contenido del documento antes de volcarlo.'); return; }
   const editor = document.getElementById('evol_editor');
   if(!editor){ alert('No se encontró el editor de evolución.'); return; }
-  const tipo = document.getElementById('doclibre_tipo').value;
-  const hoy = fechaHoy ? fechaHoy() : new Date().toLocaleDateString('es-AR');
+  const tipo = _docLibreTipo();
+  const hoy = _docLibreFecha().fecha;
   const bloque = '<div class="bloque-doclibre" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border-left:3px solid var(--blue);padding:6px 10px;margin-bottom:10px;line-height:1.8">'
     + '<strong style="font-size:10pt">' + escHtml(tipo) + ' — ' + hoy + ':</strong><br>' + contenidoHtml + '</div>';
   const tmp = document.createElement('div'); tmp.innerHTML = bloque;
@@ -35580,6 +35649,35 @@ function volcarDocLibreAEvolucion() {
   // disponible en el cuadro para seguir editándolo o descargarlo como PDF.
   // Solo se limpia al Cancelar (cerrar) o al descargar el PDF.
   _toastDocLibre('✅ Volcado a la evolución');
+}
+
+// Cada documento libre que se descarga o se prepara para el mail queda en la HC:
+// en la evolución abierta de ese paciente, o (si no está abierta) como nota en su historia clínica.
+async function _docLibreAHC(p, tipo, contenidoHtml, porMail) {
+  if(!p || !contenidoHtml) return;
+  const norm = function(h){ return String(h || '').replace(/\s+/g, ' ').trim(); };
+  const huella = p.dni + '|' + norm(contenidoHtml);
+  window._docLibreYaEnHC = window._docLibreYaEnHC || {};
+  const _f = _docLibreFecha();
+  const hoy = _f.fecha, hora = _f.hora;
+  const bloque = '<div class="bloque-doclibre" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border-left:3px solid var(--blue);padding:4px 10px;margin-bottom:6px;line-height:1.55">'
+    + '<strong style="font-size:10pt">' + escHtml(tipo) + ' — ' + hoy + ':</strong> <span style="font-size:8.5pt;color:#6b7a8d">(' + (porMail ? 'preparado para mandar por mail' : 'descargado') + ' ' + hora + ' h)</span><br>' + contenidoHtml + '</div>';
+  if(_evolAbiertaDe(p)) {
+    const editor = document.getElementById('evol_editor');
+    const ya = Array.prototype.some.call(editor.querySelectorAll('.bloque-doclibre'), function(b){ return norm(b.innerHTML).indexOf(norm(contenidoHtml)) >= 0; });
+    if(ya) return;
+    const tmp = document.createElement('div'); tmp.innerHTML = bloque;
+    editor.appendChild(tmp.firstChild);
+    _asegurarLineaLibreEvolSinFoco(editor);
+    window._docLibreYaEnHC[huella] = 1;
+    _toastDocLibre('✅ ' + tipo + ' quedó en la evolución');
+    return;
+  }
+  if(window._docLibreYaEnHC[huella]) return;
+  const r = await sb.from('evoluciones').insert({ dni_paciente: p.dni, medico: currentUser.titulo + ' — ' + currentUser.mp, contenido_html: bloque, fecha_hora: (_f.d.getTime() <= Date.now() ? _f.iso : new Date().toISOString()) });
+  if(r.error) { alert('El documento se generó, pero no se pudo guardar en la historia clínica: ' + r.error.message + '\n\nVolcalo a la próxima evolución para que no se pierda.'); return; }
+  window._docLibreYaEnHC[huella] = 1;
+  _toastDocLibre('✅ ' + tipo + ' guardado en la historia clínica');
 }
 
 function _toastDocLibre(msg) {
@@ -35599,7 +35697,7 @@ function _toastDocLibre(msg) {
 function generarPDFDocLibre() {
   const p = _docLibrePaciente;
   if(!p){ alert('No hay paciente seleccionado.'); return; }
-  const tipo    = document.getElementById('doclibre_tipo').value;
+  const tipo    = _docLibreTipo();
   const contenidoEl = document.getElementById('doclibre_contenido');
   const contenidoHtml = contenidoEl ? contenidoEl.innerHTML.trim() : '';
   if(!contenidoHtml || contenidoHtml === '<br>'){ alert('Escribí el contenido del documento antes de descargarlo.'); return; }
@@ -35612,7 +35710,8 @@ function generarPDFDocLibre() {
   _getLogoPNG(function() {
     const { jsPDF } = window.jspdf;
     const u = users[selectedUser];
-    const hoy = new Date().toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric'});
+    const _fdl = _docLibreFecha();
+    const hoy = _fdl.fecha;
     const filename = tipo.replace(/\s+/g,'_') + '_' + String(p.apellido||'').replace(/\s+/g,'_') + '_' + String(p.nombre||'').replace(/\s+/g,'_') + '_' + hoy.replace(/\//g,'-') + '.pdf';
 
     const doc = new jsPDF({ unit:'mm', format:'a4', orientation:'portrait' });
@@ -35621,9 +35720,9 @@ function generarPDFDocLibre() {
     // Membrete del profesional
     const headerEndY = _pdfHeaderOtro(doc, u, PW, ML);
     // Barra de paciente (con o sin fecha)
-    const fechaMostrar = inclFecha ? hoy : '';
+    const fechaMostrar = inclFecha ? hoy + (_fdl.hora ? '  ·  ' + _fdl.hora + ' h' : '') : '';
     const bY = headerEndY, bH = 13;
-    const nombre = _pdfNombrePacienteLinea(doc, p, CW - 8 - (fechaMostrar ? 30 : 0));
+    const nombre = _pdfNombrePacienteLinea(doc, p, CW - 8 - (fechaMostrar ? (_fdl.hora ? 46 : 30) : 0));
     doc.setTextColor(..._C.oscuro);
     doc.text(nombre, ML + 4, bY + 6.5);
     const fnacPdf = p.fecha_nacimiento || p.fnac || '';
@@ -35681,8 +35780,10 @@ function generarPDFDocLibre() {
     });
     _pdfFooterOtro(doc, u, PW, PH, direccionPie);
 
+    var _porMail = !!window._docLibreCaptura;
     if(window._docLibreCaptura){ const cap = window._docLibreCaptura; window._docLibreCaptura = null; cap(doc, filename); }
     else { doc.save(filename); if(window._docLibreDescargado) window._docLibreDescargado(doc, filename); }
+    try { _docLibreAHC(p, tipo, contenidoHtml, _porMail); } catch(e){ console.warn('[doc libre → HC]', e); }
 
     // Ya se descargó (o quedó lista para el mail): ahora sí se limpia el borrador y se cierra el modal.
     if(contenidoEl) contenidoEl.innerHTML = '';
@@ -38991,11 +39092,14 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
     var rgb = 'rgb(' + col.join(',') + ')';
     var firmaKey = { barbara:'barbara', omar:'omar' }[String(selectedUser || '').toLowerCase()] || '';
     var firma = (!o.firma || !firmaKey) ? '' : (firmaKey === 'omar' ? (typeof firmaOmarB64 !== 'undefined' ? firmaOmarB64 : '') : (typeof firmaBarbaraB64 !== 'undefined' ? firmaBarbaraB64 : ''));
-    var ahora = new Date();
-    var emitido = ahora.toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit', year:'numeric' }) + ' ' + ahora.toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false }) + ' h';
-    var periodo = (o.desde || o.hasta) ? ((o.desde ? 'desde el ' + fmtF(o.desde) : 'desde el inicio') + (o.hasta ? ' hasta el ' + fmtF(o.hasta) : ' hasta la fecha')) : 'todas las consultas registradas';
+    // Fecha y hora del documento: la que se eligió (por defecto, ahora)
+    var em = o.emitido ? new Date(o.emitido) : new Date(); if(isNaN(em.getTime())) em = new Date();
+    var p2 = function(n){ return String(n).padStart(2, '0'); };
+    var MES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+    var emCorto = p2(em.getDate()) + '/' + p2(em.getMonth() + 1) + '/' + em.getFullYear() + ' · ' + p2(em.getHours()) + ':' + p2(em.getMinutes()) + ' h';
+    var emLargo = em.getDate() + ' de ' + MES[em.getMonth()] + ' de ' + em.getFullYear();
     var afil = p.numero_afiliado || p.afiliado || '';
-    var dato = function(l, v){ return v ? '<div><span class="lb">' + l + '</span> ' + _esc(v) + '</div>' : ''; };
+    var dato = function(l, v){ return v ? '<div class="pd"><div class="lb">' + l + '</div><div class="vl">' + _esc(v) + '</div></div>' : ''; };
     var entradas = evols.map(function(e){
       var fh = new Date(e.fecha_hora);
       var cont = limpiar(e.contenido_html);
@@ -39004,42 +39108,60 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
       if(e.ta_promedio) vit.push('TA ' + _esc(e.ta_promedio) + ' mmHg');
       if(e.fc_promedio) vit.push('FC ' + _esc(e.fc_promedio) + ' lpm');
       if(e.peso) vit.push('Peso ' + _esc(e.peso) + ' kg');
-      return '<div class="ev">'
-        + '<div class="ev-h"><b>' + fh.toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit', year:'numeric' }) + '</b> · ' + fh.toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false }) + ' h'
-        + (e.medico ? ' · ' + _esc(e.medico) : '') + (vit.length ? '<span class="vit">' + vit.join(' · ') + '</span>' : '') + '</div>'
-        + '<div class="ev-c">' + (cont || '<i style="color:#94a3b8">Sin texto</i>') + '</div></div>';
+      var med = String(e.medico || '').split(/\s+—\s+/)[0];
+      return '<div class="ev"><div class="ev-f"><div class="ev-d">' + p2(fh.getDate()) + '/' + p2(fh.getMonth() + 1) + '</div><div class="ev-y">' + fh.getFullYear() + '</div></div>'
+        + '<div class="ev-b"><div class="ev-h">' + (med ? '<span class="ev-m">' + _esc(med) + '</span>' : '') + (vit.length ? '<span class="vit">' + vit.join(' · ') + '</span>' : '') + '</div>'
+        + '<div class="ev-c">' + (cont || '<i style="color:#94a3b8">Sin texto</i>') + '</div></div></div>';
     }).join('');
-    return '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Resumen de historia clínica · ' + _esc((p.apellido || '') + ', ' + (p.nombre || '')) + '</title>'
+    var esp = (u.especialidades || []).join(' · ');
+    return '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>' + _esc(o.titulo || 'Resumen de historia clínica') + ' · ' + _esc((p.apellido || '') + ', ' + (p.nombre || '')) + '</title>'
       + '<style>'
-      + ':root{--red:#dc2626;--blue:#1f6aab;--teal:#0f8f91;--text:#1e293b;--text-soft:#64748b;--border:#e2e8f0;--gray:#f1f5f9;--green:#16a34a;--orange:#ea580c;}'
-      + '@page{size:A4;margin:14mm 13mm 16mm}'
-      + 'body{font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;color:#1e293b;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
-      + '.hdr{border-bottom:3px solid ' + rgb + ';padding-bottom:10px;margin-bottom:12px;display:flex;justify-content:space-between;gap:16px;align-items:flex-end}'
-      + '.prof{font-size:14pt;font-weight:700;color:' + rgb + '}.esp{font-size:9pt;color:#475569;margin-top:2px}.inst{font-size:8.5pt;color:#64748b;text-align:right;line-height:1.5;flex-shrink:0;max-width:230px}'
-      + 'h1{font-size:15pt;margin:14px 0 4px;color:#0f172a;letter-spacing:.01em}.per{font-size:9.5pt;color:#64748b;margin-bottom:12px}'
-      + '.pac{display:grid;grid-template-columns:1fr 1fr;gap:3px 18px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:9px 12px;font-size:10pt;margin-bottom:14px}.lb{color:#64748b;font-size:8.5pt;text-transform:uppercase;letter-spacing:.05em;margin-right:4px}'
-      + '.ev{border-top:1px solid #e2e8f0;padding:9px 0 6px}.ev-h{font-size:10pt;color:#0f172a;margin-bottom:5px}.vit{float:right;font-size:9pt;color:#475569}'
-      + '.ev-c{line-height:1.55}.ev-c img{max-width:100%}.ev-c .bloque-alterados,.ev-c .bloque-ta,.ev-c .bloque-clinico{break-inside:avoid}'
-      + '.fin{margin-top:22px;break-inside:avoid;display:flex;justify-content:space-between;align-items:flex-end;gap:20px;border-top:2px solid ' + rgb + ';padding-top:10px}'
-      + '.intro{line-height:1.6;margin:0 0 14px;white-space:normal}.sec{font-size:11pt;color:' + rgb + ';text-transform:uppercase;letter-spacing:.05em;margin:16px 0 6px;padding-bottom:3px;border-bottom:1px solid #e2e8f0}'
-      + '.tb{border-collapse:collapse;width:100%;font-size:9pt;margin:0 0 8px;break-inside:auto}.tb th{background:#f1f5f9;color:#334155;font-weight:700;padding:4px 7px;border:1px solid #e2e8f0;text-align:center;white-space:nowrap}.tb th:first-child{text-align:left}'
-      + '.tb td{padding:3px 7px;border:1px solid #e2e8f0;text-align:center}.tb td:first-child{text-align:left;color:#334155;white-space:nowrap}.tb tr{break-inside:avoid}.tb .alt{color:#dc2626;font-weight:700}.tb .cat td{background:#f8fafc;font-weight:700;font-size:8.5pt;color:#1f6aab;text-transform:uppercase;letter-spacing:.05em}'
-      + '.dxm{font-size:10pt;line-height:1.6;margin-bottom:6px}'
-      + '.cert{font-size:9pt;color:#475569;line-height:1.6;max-width:60%}.fir{text-align:center;font-size:9.5pt}.fir img{display:block;margin:0 auto 2px;max-height:95px;max-width:170px}'
-      + '@media screen{body{max-width:820px;margin:20px auto;padding:0 20px}}'
+      + ':root{--red:#b91c1c;--blue:#1f4e79;--teal:#0f766e;--text:#1f2933;--text-soft:#64748b;--border:#e5e7eb;--gray:#f4f6f8;--green:#15803d;--orange:#c2410c;--c:' + rgb + '}'
+      + '@page{size:A4;margin:15mm 15mm 16mm}'
+      + '*{box-sizing:border-box}'
+      + 'body{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-size:10pt;color:#1f2933;margin:0;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+      // Membrete
+      + '.mb{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:12px;border-bottom:1px solid #d6dbe1}'
+      + '.marca{display:flex;align-items:center;gap:11px;min-width:0}.mono{width:40px;height:40px;border-radius:9px;background:var(--c);color:#fff;font:700 13pt Georgia,"Times New Roman",serif;display:flex;align-items:center;justify-content:center;letter-spacing:.02em;flex-shrink:0}'
+      + '.inst-n{font:600 12.5pt Georgia,"Times New Roman",serif;color:#111827;letter-spacing:.01em}.inst-s{font-size:7.8pt;color:#6b7280;letter-spacing:.14em;text-transform:uppercase;margin-top:1px}'
+      + '.doc{text-align:right;flex-shrink:0}.doc-t{font-size:7.5pt;color:#6b7280;letter-spacing:.14em;text-transform:uppercase}.doc-f{font-size:9.5pt;color:#111827;font-weight:600;margin-top:2px;white-space:nowrap}'
+      + '.prof{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:9px 0;border-bottom:3px solid var(--c);margin-bottom:18px}'
+      + '.prof-n{font-weight:700;font-size:10.5pt;color:#111827}.prof-e{font-size:8.5pt;color:#4b5563;margin-top:1px}.prof-c{font-size:8.5pt;color:#4b5563;text-align:right;white-space:nowrap}'
+      + 'h1{font:400 19pt Georgia,"Times New Roman",serif;margin:0 0 14px;color:#111827;letter-spacing:-.005em}'
+      // Paciente
+      + '.pac{display:grid;grid-template-columns:2fr 1fr 1.4fr 1fr;gap:0;border:1px solid #d6dbe1;border-radius:4px;margin-bottom:18px;overflow:hidden}'
+      + '.pd{padding:7px 11px;border-right:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb}.pd .lb{font-size:7pt;color:#6b7280;text-transform:uppercase;letter-spacing:.12em;margin-bottom:1px}.pd .vl{font-size:10pt;color:#111827;font-weight:600}'
+      + '.intro{font-size:10.5pt;line-height:1.65;margin:0 0 18px;padding:0 0 0 12px;border-left:3px solid var(--c);color:#1f2933}'
+      + '.sec{font-size:8pt;font-weight:700;color:var(--c);text-transform:uppercase;letter-spacing:.16em;margin:20px 0 8px;padding-bottom:5px;border-bottom:1px solid #d6dbe1}'
+      + '.tb{border-collapse:collapse;width:100%;font-size:8.8pt;margin:0 0 10px}.tb th{color:#374151;font-weight:700;padding:5px 8px;border-bottom:1.5px solid #9ca3af;text-align:center;white-space:nowrap;font-size:8pt;letter-spacing:.04em}.tb th:first-child{text-align:left}'
+      + '.tb td{padding:3.5px 8px;border-bottom:1px solid #eef0f3;text-align:center;font-variant-numeric:tabular-nums}.tb td:first-child{text-align:left;color:#374151;white-space:nowrap}.tb tr{break-inside:avoid}.tb .alt{color:var(--red);font-weight:700}'
+      + '.tb .cat td{font-weight:700;font-size:7.5pt;color:#6b7280;text-transform:uppercase;letter-spacing:.12em;padding-top:7px;border-bottom:1px solid #d6dbe1}'
+      + '.dxm{font-size:9.8pt;line-height:1.6;margin-bottom:5px}.dxm b{color:#374151}'
+      // Evoluciones
+      + '.ev{display:flex;gap:14px;padding:10px 0;border-bottom:1px solid #eef0f3;break-inside:avoid-page}.ev-f{width:46px;flex-shrink:0;text-align:center;padding-top:1px}'
+      + '.ev-d{font:700 11pt Georgia,"Times New Roman",serif;color:var(--c);line-height:1.1}.ev-y{font-size:7.5pt;color:#6b7280;letter-spacing:.06em}'
+      + '.ev-b{flex:1;min-width:0}.ev-h{display:flex;justify-content:space-between;gap:10px;font-size:8.5pt;color:#6b7280;margin-bottom:3px}.ev-m{font-weight:600;color:#374151}.vit{white-space:nowrap}'
+      + '.ev-c{line-height:1.55;overflow-wrap:anywhere}.ev-c img{max-width:100%}.ev-c .bloque-alterados,.ev-c .bloque-ta,.ev-c .bloque-clinico{break-inside:avoid}'
+      // Cierre
+      + '.fin{margin-top:30px;break-inside:avoid;display:flex;justify-content:space-between;align-items:flex-end;gap:20px}'
+      + '.lugar{font-size:9pt;color:#4b5563}.fir{text-align:center;font-size:9pt;min-width:200px}.fir img{display:block;margin:0 auto 2px;max-height:90px;max-width:170px}.fir .ln{border-top:1px solid #374151;padding-top:4px;margin-top:2px}'
+      + '.pie{margin-top:22px;padding-top:8px;border-top:1px solid #d6dbe1;font-size:7.5pt;color:#9ca3af;display:flex;justify-content:space-between;gap:10px;letter-spacing:.02em}'
+      + '@media screen{body{max-width:820px;margin:24px auto;padding:0 24px}}'
       + '</style></head><body>'
-      + '<div class="hdr"><div><div class="prof">' + _esc(u.titulo || u.name || '') + '</div><div class="esp">' + _esc((u.especialidades || []).join(' · ')) + (u.mp ? ' · <span style="white-space:nowrap">' + _esc(u.mp) + '</span>' : '') + '</div></div>'
-      + '<div class="inst">URCyM · Unidad de Riesgo Cardiovascular y Metabólico' + (u.email ? '<br>' + _esc(u.email) : '') + '<br>urcym.com.ar</div></div>'
-      + '<h1>' + _esc(o.titulo || 'Resumen de historia clínica') + '</h1><div class="per">Período: ' + periodo + ' · ' + evols.length + ' evolucion' + (evols.length === 1 ? '' : 'es') + (o.prof ? ' · ' + (o.prof === 'omar' ? 'Dr. Omar Bertani' : 'Dra. Bárbara Guerrero') : '') + '</div>'
+      + '<div class="mb"><div class="marca"><div class="mono">U</div><div><div class="inst-n">URCyM</div><div class="inst-s">Unidad de Riesgo Cardiovascular y Metabólico</div></div></div>'
+      + '<div class="doc"><div class="doc-t">Documento clínico</div><div class="doc-f">' + emCorto + '</div></div></div>'
+      + '<div class="prof"><div><div class="prof-n">' + _esc(u.titulo || u.name || '') + (u.mp ? ' <span style="font-weight:400;color:#6b7280">· ' + _esc(u.mp) + '</span>' : '') + '</div>' + (esp ? '<div class="prof-e">' + _esc(esp) + '</div>' : '') + '</div>'
+      + '<div class="prof-c">' + (u.email ? _esc(u.email) + '<br>' : '') + 'urcym.com.ar</div></div>'
+      + '<h1>' + _esc(o.titulo || 'Resumen de historia clínica') + '</h1>'
       + '<div class="pac">' + dato('Paciente', (p.apellido || '') + ', ' + (p.nombre || '')) + dato('DNI', p.dni)
       + dato('Fecha de nacimiento', p.fecha_nacimiento ? fmtF(p.fecha_nacimiento) + (edadDe(p.fecha_nacimiento) ? ' (' + edadDe(p.fecha_nacimiento) + ')' : '') : '')
       + dato('Sexo', p.sexo) + dato('Obra social', p.obra_social) + dato('N.º de afiliado', afil) + '</div>'
       + (o.intro ? '<div class="intro">' + _esc(o.intro).replace(/\n/g, '<br>') + '</div>' : '')
       + (o.extrasHTML || '')
-      + (o.extrasHTML && entradas ? '<div class="sec">Evoluciones</div>' : '')
-      + (entradas || (o.extrasHTML ? '' : '<p style="color:#64748b">No hay evoluciones en el período elegido.</p>'))
-      + '<div class="fin"><div class="cert">Resumen emitido el ' + emitido + ' a partir de los registros de la historia clínica del paciente. Contiene ' + evols.length + ' evolucion' + (evols.length === 1 ? '' : 'es') + ' (' + periodo + ').</div>'
-      + '<div class="fir">' + (firma ? '<img src="' + firma + '" alt="Firma">' : '<div style="height:60px"></div>') + '<b>' + _esc(u.titulo || u.name || '') + '</b>' + (u.mp ? '<br>' + _esc(u.mp) : '') + '</div></div>'
+      + (entradas ? '<div class="sec">Evoluciones</div>' + entradas : (o.extrasHTML ? '' : '<p style="color:#64748b">No hay evoluciones en el período elegido.</p>'))
+      + '<div class="fin"><div class="lugar">' + emLargo + '</div>'
+      + '<div class="fir">' + (firma ? '<img src="' + firma + '" alt="Firma">' : '<div style="height:56px"></div>') + '<div class="ln"><b>' + _esc(u.titulo || u.name || '') + '</b>' + (u.mp ? '<br>' + _esc(u.mp) : '') + '</div></div></div>'
+      + '<div class="pie"><span>' + _esc((p.apellido || '') + ', ' + (p.nombre || '')) + ' · DNI ' + _esc(p.dni) + '</span><span>Documento confidencial · URCyM</span></div>'
       + '</body></html>';
   }
   window._hcResumenHTML = async function(o){
@@ -39114,6 +39236,7 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
       + '<div class="rh-izq">'
       + '<div style="font-size:12.5px;color:#64748b;margin-bottom:10px">' + _esc((p.apellido || '') + ', ' + (p.nombre || '')) + ' · tildá lo que querés volcar. A la derecha ves cómo queda.</div>'
       + '<label class="rh-lb">Título<input type="text" class="r-tit" value="Resumen de historia clínica" style="' + inp + '"></label>'
+      + '<label class="rh-lb">Fecha y hora del documento<input type="datetime-local" class="r-emit" style="' + inp + ';max-width:230px"></label>'
       + '<label class="rh-lb">Encabezado / resumen (opcional)<textarea class="r-intro" rows="6" placeholder="Ej.: Paciente de 55 años con obesidad grado II, DBT2 e HTA, en seguimiento desde 03/2025. Se solicita cobertura de…" style="' + inp + ';resize:vertical;min-height:110px;line-height:1.45"></textarea></label>'
       + '<button type="button" class="rh-mini r-dxins" style="margin:-4px 0 10px">＋ Insertar diagnósticos y medicación actual en el texto</button>'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px">'
@@ -39134,6 +39257,7 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
       + '<div class="rh-der"><div class="rh-prev-t">👁 Vista previa</div><iframe class="r-prev" title="Vista previa del resumen"></iframe></div>'
       + '</div>');
     try { m.box.parentNode.style.maxWidth = '1240px'; } catch(_){}
+    (function(){ var d = new Date(), q = function(n){ return String(n).padStart(2, '0'); }; m.box.querySelector('.r-emit').value = d.getFullYear() + '-' + q(d.getMonth() + 1) + '-' + q(d.getDate()) + 'T' + q(d.getHours()) + ':' + q(d.getMinutes()); })();
     m.box.querySelector('.r-prof').value = g('hc_filtro_prof');
     var $ = function(c){ return m.box.querySelector(c); };
     var msg = function(t){ $('.r-msg').textContent = t || ''; };
@@ -39173,7 +39297,7 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
         if(dm.dx.length || dm.med.length) extras += '<div class="sec">Diagnósticos y medicación actual</div>' + (dm.dx.length ? '<div class="dxm"><b>Diagnósticos:</b> ' + _esc(dm.dx.join(' · ')) + '</div>' : '') + (dm.med.length ? '<div class="dxm"><b>Medicación:</b> ' + _esc(dm.med.join(' · ')) + '</div>' : ''); }
       ['lab','ant','est'].forEach(function(t){ var cs = colsVisibles(t).filter(function(ci){ return sel[t][ci]; }); extras += tablaHTML(t, TB[t], cs, p); });
       return { desde: $('.r-desde').value, hasta: $('.r-hasta').value, prof: $('.r-prof').value, firma: $('.r-firma').checked,
-        titulo: $('.r-tit').value.trim(), intro: $('.r-intro').value.trim(), extrasHTML: extras, sinBloques: $('.r-sinbl').checked, _evs: evs };
+        titulo: $('.r-tit').value.trim(), emitido: $('.r-emit').value || null, intro: $('.r-intro').value.trim(), extrasHTML: extras, sinBloques: $('.r-sinbl').checked, _evs: evs };
     }
     function armar(){ var o = opts(); return { html: armarHTML(p, o._evs, o), n: o._evs.length, extras: !!o.extrasHTML }; }
     var tPrev = null;
@@ -39184,7 +39308,7 @@ details.t1-q:not([disabled]) summary .t1-q-t::after{content:' ▾';color:var(--b
       lst.forEach(function(x, i){ var on = q === 'todos' ? true : q === 'nada' ? false : i === lst.length - 1; x.checked = on; sel[t][x.dataset.k] = on; });
       sc.querySelector('.rh-n').textContent = (q === 'todos' ? lst.length : q === 'nada' ? 0 : Math.min(1, lst.length)) + '/' + lst.length; prev(); });
     ['.r-desde','.r-hasta','.r-prof'].forEach(function(c){ $(c).addEventListener('change', function(){ pintarSecs(); prev(); }); });
-    ['.r-tit','.r-intro'].forEach(function(c){ $(c).addEventListener('input', prev); });
+    ['.r-tit','.r-intro','.r-emit'].forEach(function(c){ $(c).addEventListener('input', prev); $(c).addEventListener('change', prev); });
     ['.r-dxmed','.r-sinbl','.r-firma'].forEach(function(c){ $(c).addEventListener('change', prev); });
     $('.r-dxins').onclick = function(){ var dm = dxMedTexto(), ta = $('.r-intro'); var t = (dm.dx.length ? 'Diagnósticos: ' + dm.dx.join(', ') + '.' : '') + (dm.med.length ? (dm.dx.length ? '\n' : '') + 'Medicación actual: ' + dm.med.join(', ') + '.' : '');
       if(!t){ alert('No encontré diagnósticos ni medicación cargados en el encabezado del paciente.'); return; } ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + t; prev(); ta.focus(); };
@@ -39724,8 +39848,8 @@ function _cargaEstPrec(p){
     f.forEach(function(x){ x[1].forEach(function(d){ if(!por[d]){ por[d] = []; orden.push(d); } if(por[d].indexOf(x[0]) < 0) por[d].push(x[0]); }); });
     var txt = orden.join(', ');
     if(txt === ultimo) return; ultimo = txt;
-    if(!txt){ el.style.display = 'none'; el.innerHTML = ''; return; }
-    el.style.display = ''; el.innerHTML = '⚠ <b>Falta para completar los scores:</b> ' + _esc(txt) + '.';
+    if(!txt){ el.style.display = ''; el.classList.add('ok'); el.innerHTML = '✓ Scores completos'; el.title = 'Están todos los datos para los scores y calculadoras'; return; }
+    el.classList.remove('ok'); el.style.display = ''; el.innerHTML = '⚠ <b>Falta para completar los scores:</b> ' + _esc(txt) + '.';
     el.title = 'Datos que faltan para completar scores y calculadoras:\n' + f.map(function(x){ return '• ' + x[0] + ': ' + x[1].join(', '); }).join('\n');
   }
   window._actualizarFaltantes = pintar;
@@ -44009,7 +44133,7 @@ function copiarEditor(id, btn){
     var p = typeof _docLibrePaciente !== 'undefined' ? _docLibrePaciente : null; if(!p) return;
     window._docLibreCaptura = function(doc, filename){
       var dataUri = doc.output('datauristring'), b64 = dataUri.split(',')[1];
-      var tipo = ($('doclibre_tipo') || {}).value || 'Documento';
+      var tipo = _docLibreTipo() || 'Documento';
       var l = docsLeer(p.dni); l.push({ id:Date.now(), tipo:tipo, filename:filename, b64:b64, marcado:true, ts:Date.now() }); docsEscribir(p.dni, l);
       if(typeof showToast === 'function') showToast('📎 ' + tipo + ' lista para mandar: aparece marcada en ✉️ Enviar por mail.', 'success', 5000);
     };
@@ -44018,7 +44142,7 @@ function copiarEditor(id, btn){
   // Al descargar también queda disponible (sin marcar) por si después la querés mandar
   window._docLibreDescargado = function(doc, filename){
     try { var p = typeof _docLibrePaciente !== 'undefined' ? _docLibrePaciente : null; if(!p) return;
-      var l = docsLeer(p.dni); l.push({ id:Date.now(), tipo:($('doclibre_tipo') || {}).value || 'Documento', filename:filename, b64:doc.output('datauristring').split(',')[1], marcado:false, ts:Date.now() }); docsEscribir(p.dni, l); } catch(e){}
+      var l = docsLeer(p.dni); l.push({ id:Date.now(), tipo:_docLibreTipo() || 'Documento', filename:filename, b64:doc.output('datauristring').split(',')[1], marcado:false, ts:Date.now() }); docsEscribir(p.dni, l); } catch(e){}
   };
   window._docsMailSeccion = function(){
     var dni = dniAct(); if(!dni) return '';
@@ -46618,15 +46742,18 @@ input.fe-nat{position:absolute!important;right:4px;bottom:0;width:1px!important;
     var turnoHoy = '';
     try { var T = window.turnos || {}, pa = pacienteActual, nn = function(t){ return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); };
       Object.keys(T).forEach(function(k){ if(k.slice(0, 11) !== hoyIso + '_') return; var t = T[k] || {}; if(t.cancelado || t.estado === 'cancelado') return;
-        if(String(t.dni_paciente || '') === dni || nn(t.paciente) === nn((pa.apellido || '') + ', ' + (pa.nombre || ''))) turnoHoy = k.split('_')[1]; }); } catch(_){}
+        if(String(t.dni_paciente || '') !== dni && nn(t.paciente) !== nn((pa.apellido || '') + ', ' + (pa.nombre || ''))) return;
+        var hh = k.split('_')[1], hm = hh.split(':'); if(+hm[0] * 60 + +hm[1] > ah.getHours() * 60 + ah.getMinutes()) return;   // solo turnos que ya empezaron
+        if(!turnoHoy || hh > turnoHoy) turnoHoy = hh; }); } catch(_){}
+    var horaMostrar = turnoHoy || (p2(ah.getHours()) + ':' + p2(ah.getMinutes()));
     p.innerHTML = '<div class="dp-t">💾 Guardar evolución</div>'
-      + '<div class="dp-cuando"><span>📅 Se guarda con fecha <b>hoy ' + p2(ah.getDate()) + '/' + p2(ah.getMonth() + 1) + ' · ' + p2(ah.getHours()) + ':' + p2(ah.getMinutes()) + ' h</b></span>' + (turnoHoy ? '<span class="dp-turno">✓ turno de hoy ' + turnoHoy + '</span>' : '') + '</div>'
+      + '<div class="dp-cuando"><span>📅 Se guarda con fecha <b>hoy ' + p2(ah.getDate()) + '/' + p2(ah.getMonth() + 1) + ' · ' + horaMostrar + ' h</b></span>' + (turnoHoy ? '<span class="dp-turno">✓ la hora del turno de hoy</span>' : '') + '</div>'
       + '<button type="button" class="dp-no">✓ Guardar <small>Enter</small></button>'
       + '<button type="button" class="dp-si">🕓 Es de otro día (carga diferida)</button>';
     document.body.appendChild(p);
     var r = b.getBoundingClientRect();
     p.style.top = (r.bottom + 6) + 'px'; p.style.left = Math.max(8, r.right - p.offsetWidth) + 'px';
-    var seguir = function(dif){ cerrar(); window._difGeneral = !!dif; resp = true; window.guardarEvolucion.apply(self, args); };
+    var seguir = function(dif){ cerrar(); window._difGeneral = !!dif; window._evolHoraTurno = (!dif && turnoHoy) ? turnoHoy : null; resp = true; window.guardarEvolucion.apply(self, args); };
     p.querySelector('.dp-no').onclick = function(){ seguir(false); };
     p.querySelector('.dp-si').onclick = function(){ seguir(true); };
     p._k = function(e){
@@ -48313,6 +48440,13 @@ html.urcym-sec .cierre-solo-prof, html.urcym-sec .dash-card.dash-pacientes, html
 </style>
 <style>
 /* 📋 Recepción */
+.pendiente-item{position:relative}
+.pendiente-item .pend-borrar{display:none;border:none;background:none;cursor:pointer;font-size:11px;padding:0 2px;margin-left:2px;opacity:.6;line-height:1}
+.pendiente-item:hover .pend-borrar{display:inline-block}
+.pendiente-item .pend-borrar:hover{opacity:1}
+.rec-mailb{border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:7px;padding:2px 8px;font:600 11.5px var(--font-main);cursor:pointer;margin-left:4px;white-space:nowrap}
+.rec-mailb:hover{background:#dbeafe}
+.rec-mailb[data-forzar]{padding:2px 6px;background:#fff;color:#64748b;border-color:#e2e8f0}
 #ag-btn-rec{background:none;border:1px solid #0f766e;border-radius:6px;padding:5px 10px;font-size:12px;color:#0f766e;cursor:pointer;font-family:inherit}
 #ag-btn-rec:hover{background:#f0fdfa}
 .rec-n{background:#dc2626;color:#fff;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:700;margin-left:3px}
@@ -48466,6 +48600,20 @@ body.es-secretaria #nav-borr,body.es-secretaria #borr-aviso,body.es-secretaria #
 .mv2-esc span{position:absolute;transform:translateX(-50%);font-size:9px;font-weight:600;color:#94a3b8}
 .mv-c.mv2{min-height:0!important;padding:5px 8px 6px!important;gap:3px!important}
 .mv2-bars{position:relative;display:flex;flex-direction:column;gap:3px}
+.mv3{display:flex;flex-direction:column;gap:3px;margin-top:2px}
+.mv3-f{display:flex;align-items:flex-start;gap:5px;min-height:18px}
+.mv3-f>i,.mv3-k{width:15px;height:15px;border-radius:4px;color:#fff;font-style:normal;font-size:9.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+.mv3-k{margin-right:4px;vertical-align:middle}
+.mv3-chs{display:flex;flex-wrap:wrap;gap:2px 3px;min-width:0}
+.mv3-ch{display:inline-block;font-size:10.5px;line-height:1.35;padding:0 5px;border-radius:4px;white-space:nowrap;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.mv3-ch.pres{background:color-mix(in srgb,var(--c) 16%,#fff);color:color-mix(in srgb,var(--c) 75%,#000);border:1px solid color-mix(in srgb,var(--c) 30%,#fff)}
+.mv3-ch.rem{background:#fff;color:color-mix(in srgb,var(--c) 75%,#000);border:1px dashed color-mix(in srgb,var(--c) 55%,#fff)}
+.mv3-ch.imp{background:#fef9c3;color:#854d0e;border:1px solid #fde68a}
+.mv3-ch.aus{background:#fee2e2;color:#b91c1c;border:1px solid #fecaca}
+.mv3-libre{font-size:10.5px;color:#cbd5e1;font-style:italic;line-height:1.5}
+.mv3-inst{font-size:10.5px;color:#475569;background:#f1f5f9;border-radius:4px;padding:0 5px}
+.mv3-juntos{font-size:10.5px;color:#15803d;font-weight:600;margin-top:1px}
+.mv-c.mv2 .mv2-lug{display:none}
 .mv2-f{display:flex;align-items:center;gap:4px;height:15px}
 .mv2-f>i{width:10px;flex-shrink:0;font-style:normal;font-size:10px;font-weight:800;text-align:center}
 .mv2-bar{position:relative;flex:1;height:100%;background:#fff;border:1px solid #e2e8f0;border-radius:4px;overflow:hidden;background-image:linear-gradient(90deg,transparent calc(35.7% - .5px),#e2e8f0 calc(35.7% - .5px),#e2e8f0 calc(35.7% + .5px),transparent calc(35.7% + .5px),transparent calc(71.4% - .5px),#e2e8f0 calc(71.4% - .5px),#e2e8f0 calc(71.4% + .5px),transparent calc(71.4% + .5px))}
@@ -49406,7 +49554,39 @@ document.addEventListener('click', async function(e){
     if(ad){ var tx = (document.getElementById('evol_appdipo_txt') || {}).textContent || ''; ad.classList.toggle('activo', !!tx && !/no activo/.test(tx)); }
     var pend = document.querySelector('.evh-pendientes-wrap');
     if(pend) pend.classList.add('pend-en-barra');
-    var orden = [pend, document.querySelector('.evol-cargar-wrap'), document.querySelector('.evol-prox-box'), ed, document.getElementById('evol_reshc_btn'), cp, bar.querySelector('button[onclick^="abrirPrevias"]'), g].filter(Boolean);
+    // Sugerencias: chip al lado de "Falta para completar los scores" (arriba, con los avisos), no en la columna
+    var sl = document.getElementById('evol_alertas_lista'), fal2 = document.getElementById('evol_faltan');
+    var cab = document.querySelector('.evol-paciente-header');
+    if(sl && cab){
+      var sc = document.getElementById('evol_sug_chip');
+      if(!sc){ sc = document.createElement('span'); sc.id = 'evol_sug_chip'; sc.className = 'evol-faltan evol-sugtxt'; sc.title = 'Tocá para ver todo'; }
+      // Avisos (faltan para scores + sugerencias) juntos, en su propia línea debajo del nombre
+      var av = document.getElementById('evol_avisos');
+      if(!av){ av = document.createElement('div'); av.id = 'evol_avisos'; av.className = 'evol-avisos'; cab.appendChild(av); }
+      if(av.parentNode !== cab || av !== cab.lastElementChild) cab.appendChild(av);
+      if(fal2 && fal2.parentNode !== av) av.insertBefore(fal2, av.firstChild);
+      if(sc.parentNode !== av) av.appendChild(sc);
+      var items = Array.prototype.map.call(sl.querySelectorAll('.alerta-item'), function(x){ return x.textContent.trim(); }).filter(Boolean);
+      if(!items.length) items = Array.prototype.map.call(sl.children, function(x){ return x.textContent.trim(); }).filter(Boolean);
+      sc.style.display = ''; sc.classList.toggle('ok', !items.length);
+      var html = items.length ? '💡 <b>Sugerencias:</b> ' + items.map(function(t){ return _esc(t.replace(/\.$/, '')); }).join(' · ') + '.' : '✓ Sin sugerencias';
+      if(sc._h !== html){ sc._h = html; sc.innerHTML = html; }
+      if(!av._clic){ av._clic = 1; av.addEventListener('click', function(e){ var f = e.target.closest('.evol-faltan'); if(!f || f.classList.contains('ok')) return; var abrir = !f.classList.contains('abierto'); av.querySelectorAll('.evol-faltan').forEach(function(x){ x.classList.toggle('abierto', abrir && !x.classList.contains('ok')); }); }); }
+    }
+    // ⏱ Reloj de la consulta: desde que se abrió la evolución de este paciente (tocá para reiniciar)
+    var rel = document.getElementById('evol_reloj');
+    if(!rel){ rel = document.createElement('button'); rel.type = 'button'; rel.id = 'evol_reloj'; rel.className = 'evol-reloj'; rel.title = 'Tiempo desde que abriste esta evolución · tocá para reiniciar';
+      rel.onclick = function(){ var d = pacienteActual && String(pacienteActual.dni); if(d){ window._evolInicio[d] = Date.now(); armar(); } }; }
+    window._evolInicio = window._evolInicio || {};
+    var pagEv = document.getElementById('page-evolucion'), dniR = (typeof pacienteActual !== 'undefined' && pacienteActual) ? String(pacienteActual.dni) : '';
+    if(dniR && pagEv && pagEv.classList.contains('active')){
+      if(window._evolRelojDni !== dniR){ window._evolRelojDni = dniR; if(!window._evolInicio[dniR] || Date.now() - window._evolInicio[dniR] > 4 * 3600e3) window._evolInicio[dniR] = Date.now(); }
+      var mins = Math.floor((Date.now() - window._evolInicio[dniR]) / 60000);
+      var tR = '⏱ ' + (mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + String(mins % 60).padStart(2, '0'));
+      if(rel.textContent !== tR) rel.textContent = tR;
+      rel.classList.toggle('largo', mins >= 30);
+    } else if(pagEv && !pagEv.classList.contains('active')) window._evolRelojDni = null;
+    var orden = [pend, rel, document.querySelector('.evol-cargar-wrap'), document.querySelector('.evol-prox-box'), ed, cp, bar.querySelector('button[onclick^="abrirPrevias"]'), document.getElementById('evol_reshc_btn'), g].filter(Boolean);
     var bien = orden.every(function(el, i){ return el.parentNode === bar && (i === 0 || (orden[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)); });
     if(!bien){ var foco = document.activeElement; orden.forEach(function(el){ bar.appendChild(el); }); if(foco && foco.focus && document.contains(foco)) try { foco.focus(); } catch(_){} }
   }
@@ -49418,9 +49598,29 @@ document.addEventListener('click', async function(e){
 .evol-topbar > div.evol-acciones{flex:1 1 100%!important;margin-left:0!important;justify-content:flex-start!important}
 .evol-acciones .evol-prox-box{margin-left:0!important;flex:0 0 auto!important}
 .evol-acciones .evol-cargar-wrap{margin-left:auto}
+.evol-reloj{border:1px solid #e2e8f0;background:#f8fafc;color:#475569;border-radius:999px;padding:4px 11px;font:700 12px var(--font-main);cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
+.evol-reloj:hover{background:#eef2f7}
+.evol-reloj.largo{background:#fff7ed;border-color:#fed7aa;color:#c2410c}
+#evol_reshc_btn{background:#f5f3ff!important;border-color:#ddd6fe!important;color:#5b21b6!important}
+#evol_reshc_btn:hover{background:#ede9fe!important}
 .evol-acciones .pend-en-barra{flex:1 1 300px;width:auto;min-width:0;margin-right:8px}
 .evol-acciones .pend-en-barra .evh-pendientes-lista{max-height:44px}
 .evol-apps{display:inline-flex;gap:6px;align-items:center}
+#evol_alertas_wrap{display:none!important}
+.evol-avisos .evol-faltan:not(.ok):hover{filter:brightness(.97)}
+.evol-avisos{flex:1 1 100%;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.evol-avisos .evol-faltan{flex:0 1 auto!important;max-width:none!important;-webkit-line-clamp:1;cursor:pointer}
+.evol-avisos .evol-faltan.abierto{-webkit-line-clamp:unset;display:block}
+.evol-sugtxt{background:#fffdf5!important;border-color:#f3e2b3!important;color:#92400e!important}
+.evol-avisos .evol-faltan.ok{cursor:default;flex:0 0 auto!important}
+.evol-faltan.ok,.evol-sug.ok .evol-sug-b{background:#f0fdf4!important;border-color:#dcfce7!important;color:#16a34a!important;font-weight:600}
+.evol-sug.ok .evol-sug-b{cursor:default;font-size:11px;padding:3px 9px}
+.evol-sug{position:relative;display:inline-block}
+.evol-sug-b{border:1px solid #f3e2b3;background:#fffdf5;color:#92400e;border-radius:8px;padding:3px 10px;font:600 12px var(--font-main);cursor:pointer;white-space:nowrap}
+.evol-sug-b:hover{background:#fef3c7}
+.evol-sug-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:2000;width:380px;max-width:80vw;background:#fffdf5;border:1.5px solid #f3e2b3;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.14);padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;line-height:1.4}
+.evol-sug-pop .alerta-item{display:flex;gap:7px;align-items:flex-start;margin-bottom:5px}
+.evol-sug-t{font:700 11px var(--font-main);color:#92400e;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
 .evol-apps:empty{display:none}
 .evol-acciones .btn-edit-header{align-self:center;margin:0}
 /* Editor: sin botón de Frases ni la ayuda de teclas (las frases con / siguen andando); Copiar al final, a la derecha */
