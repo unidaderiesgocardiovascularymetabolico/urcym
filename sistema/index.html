@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-15-1440';</script>
+  <script>var URCYM_BUILD = '2026-12-15-1615';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -11644,6 +11644,18 @@ function _asegurarLineaLibreEvol(editor) {
 // Usar cuando la actualización del bloque en el editor es un efecto secundario
 // automático (ej: recalcular promedios de TA/FC mientras el usuario tipea en otro
 // campo) y no una acción explícita de "volcar al editor".
+// Antes de volcar un bloque al final: saca los renglones vacíos que quedaron al final (si no, todo queda muy separado)
+function _quitarVaciosFinalEvol(editor) {
+  if(!editor) return;
+  let n = 0;
+  while(editor.lastChild && n < 50) {
+    const u = editor.lastChild;
+    const vacio = (u.nodeType === 3 && !u.textContent.trim())
+      || (u.nodeType === 1 && /^(DIV|P|BR)$/.test(u.tagName) && !u.textContent.trim() && !u.querySelector('img,table,input,hr,[class^="bloque-"]') && !/^bloque-/.test(u.className || ''));
+    if(!vacio) break;
+    u.remove(); n++;
+  }
+}
 function _asegurarLineaLibreEvolSinFoco(editor) {
   if(!editor) return null;
   let ultima = editor.lastElementChild;
@@ -13833,9 +13845,10 @@ function volcarIndicacionesAlEditor() {
   if(!txt || txt === '<br>') return;
   const editor = document.getElementById('evol_editor');
   const lines = txt;
-  const bloque = '<div class="bloque-indicaciones" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border:1px solid #d5e8d4;padding:8px 10px;border-radius:6px;margin-bottom:10px;line-height:1.8"><strong>Indicaciones:</strong><br>'+lines+'</div>';
+  const bloque = '<div class="bloque-indicaciones" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border:1px solid #d5e8d4;padding:6px 10px;border-radius:6px;margin:4px 0;line-height:1.5"><strong>Indicaciones:</strong><br>'+lines+'</div>';
   const prev = editor.querySelector('.bloque-indicaciones'); if(prev) prev.remove();
   const tmp = document.createElement('div'); tmp.innerHTML = bloque;
+  _quitarVaciosFinalEvol(editor);
   editor.appendChild(tmp.firstChild);
   _asegurarLineaLibreEvol(editor);
   _indicacionesVolcadasHTML = txt;
@@ -13869,8 +13882,8 @@ async function _guardarIndicacionesEnHC(p, html, email){
   if(!p || !html) return;
   if(!confirm('Las indicaciones se mandaron, pero no quedaron en la historia clínica de ' + (p.apellido ? p.apellido + ', ' : '') + (p.nombre || '') + ' (no estaba abierta su evolución).\n\n¿Las guardo ahora en la HC como nota?')) return;
   const hora = new Date().toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false });
-  const cont = '<div class="bloque-indicaciones" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border:1px solid #d5e8d4;padding:8px 10px;border-radius:6px;margin-bottom:10px;line-height:1.8"><strong>Indicaciones:</strong><br>' + html + '</div>'
-    + '<div class="bloque-mail-enviado" style="font-family:Arial,sans-serif;font-size:10pt;color:#1a2535;border-left:3px solid #4dbcbe;padding:6px 10px;margin:8px 0 10px;line-height:1.6"><strong>✉ Enviado por mail al paciente</strong> <span style="font-weight:400;font-size:8.5pt;color:#6b7a8d">(' + _esc(email || p.email || '') + ' · ' + hora + ' h)</span></div>';
+  const cont = '<div class="bloque-indicaciones" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border:1px solid #d5e8d4;padding:6px 10px;border-radius:6px;margin:4px 0;line-height:1.5"><strong>Indicaciones:</strong><br>' + html + '</div>'
+    + '<div class="bloque-mail-enviado" style="font-family:Arial,sans-serif;font-size:10pt;color:#1a2535;border-left:3px solid #4dbcbe;padding:3px 10px;margin:4px 0;line-height:1.45"><strong>✉ Enviado por mail al paciente</strong> <span style="font-weight:400;font-size:8.5pt;color:#6b7a8d">(' + _esc(email || p.email || '') + ' · ' + hora + ' h)</span></div>';
   const r = await sb.from('evoluciones').insert({ dni_paciente: p.dni, medico: currentUser.titulo + ' — ' + currentUser.mp, contenido_html: cont, fecha_hora: new Date().toISOString() });
   if(r.error) alert('No se pudo guardar en la HC: ' + r.error.message + '\n\nCopiá las indicaciones a la próxima evolución para que no se pierdan.');
   else alert('✓ Indicaciones guardadas en la historia clínica.');
@@ -14064,9 +14077,10 @@ function _registrarEnvioEnEvolucion(p, email, resumen) {
   const hora = new Date().toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false });
   const div = document.createElement('div');
   div.className = 'bloque-mail-enviado';
-  div.setAttribute('style', 'font-family:Arial,sans-serif;font-size:10pt;color:#1a2535;border-left:3px solid #4dbcbe;padding:6px 10px;margin:8px 0 10px;line-height:1.6');
+  div.setAttribute('style', 'font-family:Arial,sans-serif;font-size:10pt;color:#1a2535;border-left:3px solid #4dbcbe;padding:3px 10px;margin:4px 0;line-height:1.45');
   div.innerHTML = '<strong>✉ Enviado por mail al paciente</strong> <span style="font-weight:400;font-size:8.5pt;color:#6b7a8d">(' + _esc(email || '') + ' · ' + hora + ' h)</span><br>'
     + items.map(function(t){ return '• ' + _esc(t); }).join('<br>');
+  _quitarVaciosFinalEvol(editor);
   editor.appendChild(div);
   if(typeof _asegurarLineaLibreEvolSinFoco === 'function') _asegurarLineaLibreEvolSinFoco(editor);
   if(typeof marcarDirty === 'function') marcarDirty('evol');
@@ -14185,8 +14199,8 @@ async function enviarPorMail(tipo) {
         if(_evolAbiertaDe(p)){
           if(confirm('Mandaste las indicaciones por mail.\n\n¿Volcarlas a la evolución?')){
             const ed = document.getElementById('evol_editor'); const prev = ed.querySelector('.bloque-indicaciones'); if(prev) prev.remove();
-            const d = document.createElement('div'); d.innerHTML = '<div class="bloque-indicaciones" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border:1px solid #d5e8d4;padding:8px 10px;border-radius:6px;margin-bottom:10px;line-height:1.8"><strong>Indicaciones:</strong><br>' + html + '</div>';
-            ed.appendChild(d.firstChild); if(typeof _asegurarLineaLibreEvol === 'function') _asegurarLineaLibreEvol(ed); if(typeof marcarDirty === 'function') marcarDirty('evol');
+            const d = document.createElement('div'); d.innerHTML = '<div class="bloque-indicaciones" style="font-family:Arial,sans-serif;font-size:10pt;color:#333;border:1px solid #d5e8d4;padding:6px 10px;border-radius:6px;margin:4px 0;line-height:1.5"><strong>Indicaciones:</strong><br>' + html + '</div>';
+            _quitarVaciosFinalEvol(ed); ed.appendChild(d.firstChild); if(typeof _asegurarLineaLibreEvol === 'function') _asegurarLineaLibreEvol(ed); if(typeof marcarDirty === 'function') marcarDirty('evol');
           }
         } else _guardarIndicacionesEnHC(p, html, p.email);
       } });
@@ -27440,6 +27454,11 @@ function _vidHtmlReserva(r,detalle){
     h+='<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button type="button" class="vid-reenv-res" data-id="'+r.id+'" data-que="'+(_sp?'saldo':'conf')+'" style="padding:6px 12px;border-radius:8px;border:1px solid #7B3FC4;background:#fff;color:#7B3FC4;font-weight:700;font-size:12px;cursor:pointer;">📨 Reenviar mail'+(_sp?(_pas?' · reclamar el saldo':' (falta el saldo)'):' (confirmación)')+'</button>'
       +'<span style="font-size:11px;color:#6b7280;">'+(_sp?(_pas?'La consulta ya pasó: le avisa amablemente que quedó pendiente y le manda el botón para abonarlo.':'Le recuerda el saldo con el botón para pagarlo.'):'Le vuelve a mandar la confirmación con los datos del turno.')+'</span></div>';
   }
+  if(detalle && r.estado==='confirmada'){
+    var _nc=(r.log||[]).some(function(l){return l&&l.tipo==='no_conecto';}), _ms=new Date(r.fecha+'T'+(r.hora||'00:00')+':00-03:00').getTime();
+    if(_nc) h+='<div style="margin-top:8px;font-size:12px;color:#b91c1c;font-weight:700;">⏱ No se conectó · se le avisó por mail</div>';
+    else if(Date.now()>=_ms+15*60000 && Date.now()<_ms+24*3600e3) h+='<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button type="button" class="vid-noconecto" data-id="'+r.id+'" style="padding:6px 12px;border-radius:8px;border:1px solid #fca5a5;background:#fff;color:#b91c1c;font-weight:700;font-size:12px;cursor:pointer;">⏱ No se conectó</button><span style="font-size:11px;color:#6b7280;">Pasaron más de 15 min: queda ausente y le llega un mail avisando que la consulta no se realizó'+((r.sena_metodo==='osde')?'':' (la seña no se reintegra)')+'.</span></div>';
+  }
   if(detalle){
     var log=(r.log||[]).slice(-8).map(function(l){var d=new Date(l.at);return '<div>'+d.toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' · '+_vidEsc(l.msg)+'</div>';}).join('');
     if(log)h+='<div style="margin-top:8px;padding-top:6px;border-top:1px dashed #e5e7eb;color:#6b7280;font-size:11.5px;">'+log+'</div>';
@@ -27447,6 +27466,15 @@ function _vidHtmlReserva(r,detalle){
   return h+'</div>';
 }
 function _vidEngancharReservas(box){
+  box.querySelectorAll('.vid-noconecto').forEach(function(b){ b.onclick=async function(){
+    if(!confirm('¿Marcar que no se conectó y avisarle por mail que la consulta no se realizó?')) return;
+    var t=b.textContent; b.disabled=true; b.textContent='Enviando…';
+    try{ var j=await _vidStaff({accion:'staff_no_se_conecto', id:b.dataset.id}); _vidToast(j&&j.mail?'✓ Avisado por mail a '+(j.email||'el paciente'):'✓ Marcado ausente (no tiene mail)');
+      var card=b.closest('.vid-res'), rr=null; try{ rr=await _vidReserva(b.dataset.id); }catch(_){}
+      if(card&&rr){ var tmp=document.createElement('div'); tmp.innerHTML=_vidHtmlReserva(rr, true); var nuevo=tmp.firstElementChild; card.replaceWith(nuevo); _vidEngancharReservas(nuevo.parentNode||nuevo); }
+      try{ if(typeof renderGrid==='function') renderGrid(); }catch(_){}
+    }catch(e){ alert(e.message); b.disabled=false; b.textContent=t; }
+  }; });
   box.querySelectorAll('.vid-reenv-res').forEach(function(b){ b.onclick=async function(){
     var q=b.dataset.que==='saldo'?'¿Reenviarle el mail recordándole el saldo?':'¿Reenviarle el mail de confirmación del turno?';
     if(!confirm(q)) return;
@@ -35687,6 +35715,7 @@ async function _docLibreAHC(p, tipo, contenidoHtml, porMail) {
     const ya = Array.prototype.some.call(editor.querySelectorAll('.bloque-doclibre'), function(b){ return norm(b.innerHTML).indexOf(norm(contenidoHtml)) >= 0; });
     if(ya) return;
     const tmp = document.createElement('div'); tmp.innerHTML = bloque;
+    _quitarVaciosFinalEvol(editor);
     editor.appendChild(tmp.firstChild);
     _asegurarLineaLibreEvolSinFoco(editor);
     window._docLibreYaEnHC[huella] = 1;
@@ -46437,7 +46466,7 @@ input.fe-nat{position:absolute!important;right:4px;bottom:0;width:1px!important;
     rehacer();
   };
   function boton(){
-    var ed = document.querySelector('.btn-edit-header'); if(!ed || ed._cop) return; ed._cop = true;
+    var ed = document.querySelector('.btn-edit-header:not(.cop-btn)'); if(!ed || ed._cop || document.querySelector('.btn-edit-header.cop-btn')) return; ed._cop = true;
     var b = document.createElement('button'); b.type = 'button'; b.className = 'btn-edit-header cop-btn'; b.title = 'Texto de corrido con la última evaluación (evolución, PA, laboratorio, estudios…) para pegar en otra historia clínica';
     b.textContent = '📋 Copiar evaluación'; b.onclick = window.copiarEvaluacionAbrir;
     var col = document.createElement('div'); col.className = 'evh-acc';
@@ -49611,7 +49640,7 @@ document.addEventListener('click', async function(e){
       if(rel.textContent !== tR) rel.textContent = tR;
       rel.classList.toggle('largo', mins >= 30);
     } else if(pagEv && !pagEv.classList.contains('active')) window._evolRelojDni = null;
-    var orden = [pend, rel, document.querySelector('.evol-cargar-wrap'), document.querySelector('.evol-prox-box'), ed, cp, document.getElementById('evol_com_btn'), document.getElementById('evol_reshc_btn'), bar.querySelector('button[onclick^="abrirPrevias"]'), g].filter(Boolean);
+    var orden = [pend, rel, document.querySelector('.evol-cargar-wrap'), document.querySelector('.evol-prox-box'), cp, document.getElementById('evol_com_btn'), document.getElementById('evol_reshc_btn'), ed, bar.querySelector('button[onclick^="abrirPrevias"]'), g].filter(Boolean);
     var bien = orden.every(function(el, i){ return el.parentNode === bar && (i === 0 || (orden[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)); });
     if(!bien){ var foco = document.activeElement; orden.forEach(function(el){ bar.appendChild(el); }); if(foco && foco.focus && document.contains(foco)) try { foco.focus(); } catch(_){} }
   }
@@ -49627,6 +49656,8 @@ document.addEventListener('click', async function(e){
 .evol-acciones > *{flex-shrink:0}
 .evol-acciones .pend-en-barra{flex:1 1 150px!important;min-width:120px!important;flex-shrink:1!important}
 .evol-acciones #btnGuardarEvol{white-space:nowrap}
+#evol_editor [class^="bloque-"] p{margin:0 0 3px}
+#evol_editor [class^="bloque-"] p:empty,#evol_editor .bloque-indicaciones div:empty{display:none}
 .evol-acciones .evol-prox-box{min-width:0!important;width:auto!important}
 .evol-reloj{border:1px solid #e2e8f0;background:#f8fafc;color:#475569;border-radius:999px;padding:4px 11px;font:700 12px var(--font-main);cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
 .evol-reloj:hover{background:#eef2f7}
