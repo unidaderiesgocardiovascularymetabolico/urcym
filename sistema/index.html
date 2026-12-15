@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-14-2300';</script>
+  <script>var URCYM_BUILD = '2026-12-15-0830';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -2120,6 +2120,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
           </div><!-- /ag-modal-body -->
           <div class="ag-modal-actions">
             <button class="ag-btn-danger" id="ag-btn-delete" style="display:none">&#128465; Eliminar</button>
+            <button class="ag-btn-ghost" id="ag-btn-bloquear" style="display:none;color:#b91c1c;border-color:#fecaca" title="No dar turnos en este horario">🚫 Bloquear horario</button>
             <button class="ag-btn-ghost" id="ag-btn-hc" style="display:none;border-color:var(--teal);color:var(--teal);font-weight:700">📝 Abrir HC</button>
             <button class="ag-btn-ghost" id="ag-btn-cancel">Cancelar</button>
             <button class="ag-btn-primary" id="ag-btn-save">Guardar</button>
@@ -22895,13 +22896,8 @@ function openBlockPopup(e,ds,tm,prof){
   e.preventDefault();e.stopPropagation();
   closeBlockPopup();closeOfferedPopup();
   var manualKey=ds+'_'+tm+'_'+prof;
-  // If already blocked → unblock directly
-  if(blockedSlots[manualKey]){
-    delete blockedSlots[manualKey];
-    saveBlocked();
-    renderGrid();
-    return;
-  }
+  // Se llama desde un horario LIBRE: siempre se ofrece bloquear (si quedó un bloqueo viejo con esa clave,
+  // se reemplaza). Desbloquear se hace tocando el bloqueo.
   var popup=document.createElement('div');
   popup.className='ag-block-popup';
   popup.innerHTML='<div class="ag-block-popup-title">🚫 Bloquear '+tm+'</div>'
@@ -23552,6 +23548,7 @@ function renderGrid(){
       (function(bk2,bTime2,bProf2){
         bEl.addEventListener('click',function(e){
           e.stopPropagation();
+          if(!confirm('¿Desbloquear '+bTime2+(label?' ('+label+')':'')+'?')) return;
           delete blockedSlots[bk2];
           saveBlocked();
           renderGrid();
@@ -24322,6 +24319,7 @@ function openModal(ds,time,key,forcedProf,freeTime){
   }
   document.getElementById('ag-modal-title').textContent=key?'Editar turno':'Nuevo turno';
   document.getElementById('ag-btn-delete').style.display=key?'inline-flex':'none';
+  var _bb=document.getElementById('ag-btn-bloquear'); if(_bb) _bb.style.display=(!key&&time&&!freeTime)?'inline-flex':'none';
   // Ir a la HC del paciente del turno (solo profesionales; Secretaría no ve historias clínicas)
   (function(){
     var bh=document.getElementById('ag-btn-hc'); if(!bh) return;
@@ -24988,6 +24986,16 @@ function _agPacienteDeTurno(t){
   if(!n) return null;
   return lista.find(function(x){ return ((x.apellido||'')+', '+(x.nombre||'')).trim().toLowerCase().replace(/\s+/g,' ')===n; })||null;
 }
+(document.getElementById('ag-btn-bloquear')||{addEventListener:function(){}}).addEventListener('click',function(){
+  var prof=(document.getElementById('ag-f-prof')||{}).value||'BG';
+  if(!pendingDate||!pendingTime) return;
+  var motivo=prompt('Bloquear '+pendingTime+' · motivo (opcional):','');
+  if(motivo===null) return;
+  blockedSlots[pendingDate+'_'+pendingTime+'_'+prof]={label:String(motivo).trim().slice(0,30)};
+  saveBlocked();
+  var _c=document.getElementById('ag-btn-cancel'); if(_c) _c.click();
+  renderGrid();
+});
 (document.getElementById('ag-btn-delete')||{addEventListener:function(){}}).addEventListener('click',function(){
   if(!editKey||!turnos[editKey])return;
   var _tDel=turnos[editKey];
@@ -27635,6 +27643,7 @@ async function _vidStaff(campos, archivos){
   if(!r.ok) throw new Error(j.error||('Error '+r.status));
   return j;
 }
+window._vidStaff = _vidStaff;
 function _vidHtmlPedidoCab(p){
   var met=p.pago_metodo==='mercadopago'?'Mercado Pago':'Transferencia';
   return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;">'
@@ -49546,13 +49555,15 @@ document.addEventListener('click', async function(e){
       w.innerHTML = '<button type="button" class="btn-previas" id="evol_cargar_btn" title="Cargar una consulta que ya hiciste">🕓 Cargar ▾</button>'
         + '<div class="evol-cargar-menu" style="display:none">'
         + '<button type="button" data-a="dif"><b>🕓 Carga diferida</b><small>Una consulta que ya hiciste y escribís ahora (queda a qué consulta corresponde)</small></button>'
-        + '<button type="button" data-a="his"><b>📅 Evolución histórica</b><small>Una evolución vieja, de otra fecha o de otro lugar</small></button></div>';
+        + '<button type="button" data-a="his"><b>📅 Evolución histórica</b><small>Una evolución vieja, de otra fecha o de otro lugar</small></button>'
+        + '<button type="button" data-a="mail" class="evol-cargar-mail"><b>📧 Mails del paciente</b><small>Lo que te preguntó por mail y lo que respondiste → a la HC como carga diferida</small></button></div>';
       bar.insertBefore(w, bDif);
       bDif.style.display = 'none'; bHis.style.display = 'none';
       var m = w.querySelector('.evol-cargar-menu');
       w.querySelector('#evol_cargar_btn').onclick = function(e){ e.stopPropagation(); m.style.display = m.style.display === 'none' ? 'block' : 'none'; };
       m.querySelector('[data-a="dif"]').onclick = function(){ m.style.display = 'none'; abrirCargaDiferida(); };
       m.querySelector('[data-a="his"]').onclick = function(){ m.style.display = 'none'; abrirCargaEvolucionHistorica(); };
+      m.querySelector('[data-a="mail"]').onclick = function(){ m.style.display = 'none'; abrirMailsPaciente(); };
       document.addEventListener('click', function(){ m.style.display = 'none'; });
     }
     // Apps del paciente (AppDipo y las que vengan): a la derecha del mail, en la línea del nombre
@@ -49761,6 +49772,107 @@ document.addEventListener('click', async function(e){
 .carga-menu button:hover{background:#f1f5f9}
 .carga-menu b{display:block;font-size:13px;color:var(--text)}
 .carga-menu small{display:block;font-size:11px;color:var(--text-soft);margin-top:2px;line-height:1.35}
+</style>
+<script>
+/* ══ 📧 Mails del paciente → HC como carga diferida ══
+   Lee (solo lectura) el Gmail del profesional que está usando el sistema: lo que el paciente le escribió
+   y lo que le respondió. Se tilda lo que va a la HC; cada conversación queda como una evolución diferida
+   con la fecha del mail. Solo Guerrero y Bertani (la Secretaría no ve HC). */
+(function(){
+  var E = function(t){ return String(t == null ? '' : t).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); };
+  var p2 = function(n){ return String(n).padStart(2, '0'); };
+  var fAR = function(iso){ var d = new Date(iso); return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+  function esProf(){ return ['barbara','omar'].indexOf(String(selectedUser || '').toLowerCase()) >= 0; }
+  setInterval(function(){ document.querySelectorAll('.evol-cargar-mail').forEach(function(b){ b.style.display = esProf() ? '' : 'none'; }); }, 2000);
+  async function yaEnHC(dni){
+    var ids = {};
+    try { var r = await sb.from('evoluciones').select('contenido_html').eq('dni_paciente', dni).ilike('contenido_html', '%data-gmail=%');
+      (r.data || []).forEach(function(e){ String(e.contenido_html || '').replace(/data-gmail="([^"]+)"/g, function(_, x){ ids[x] = 1; }); }); } catch(_){}
+    return ids;
+  }
+  window.abrirMailsPaciente = async function(){
+    var p = (typeof pacienteActual !== 'undefined') ? pacienteActual : null;
+    if(!p){ alert('Abrí primero la evolución del paciente.'); return; }
+    if(!esProf()){ alert('Los mails los ve cada profesional desde su usuario.'); return; }
+    var m = _uiModal('📧 Mails de ' + E((p.apellido || '') + ', ' + (p.nombre || '')), '<div class="mp-body"><div class="mp-msg">⏳ Buscando en tu Gmail…</div></div>');
+    try { m.box.parentNode.style.maxWidth = '760px'; } catch(_){}
+    var body = m.box.querySelector('.mp-body');
+    var j;
+    try { j = await window._vidStaff({ accion:'staff_mails_paciente', dni:p.dni }); }
+    catch(e){
+      var msg = String(e.message || e);
+      if(/SIN_PERMISO_LECTURA|lectura/i.test(msg)) body.innerHTML = '<div class="mp-msg">🔐 Falta darle al sistema el permiso para <b>leer</b> tu Gmail (solo lectura). Es una vez sola: pedile a Claude los pasos.</div>';
+      else body.innerHTML = '<div class="mp-msg" style="color:#b91c1c">No se pudo leer el Gmail: ' + E(msg) + '</div>';
+      return;
+    }
+    var ya = await yaEnHC(p.dni);
+    var L = j.mails || [];
+    if(!L.length){ body.innerHTML = '<div class="mp-msg">No hay mails con <b>' + E(j.email) + '</b> en tu Gmail (últimos 3 años).</div>'; return; }
+    // agrupado por conversación, la más reciente arriba
+    var hilos = [], porHilo = {};
+    L.forEach(function(x){ if(!porHilo[x.hilo]){ porHilo[x.hilo] = []; hilos.push(x.hilo); } porHilo[x.hilo].push(x); });
+    var h = '<div class="mp-ayuda">Tildá lo que va a la historia clínica. Cada conversación queda como <b>carga diferida</b>, con la fecha del mail. Lo citado y la firma del celular ya están sacados.</div>';
+    hilos.forEach(function(hid){
+      var ms = porHilo[hid].slice().sort(function(a, b){ return a.fecha < b.fecha ? -1 : 1; });
+      h += '<div class="mp-hilo"><div class="mp-asunto">' + E(ms[0].asunto.replace(/^(re|rv|fw|fwd):\s*/i, '') || '(sin asunto)') + '</div>';
+      ms.forEach(function(x){
+        var en = !!ya[x.id];
+        h += '<label class="mp-mail ' + x.de + (en ? ' en' : '') + '"><input type="checkbox" data-id="' + E(x.id) + '"' + (en ? ' disabled' : ' checked') + '>'
+          + '<div><div class="mp-h"><b>' + (x.de === 'paciente' ? '👤 ' + E(p.nombre || 'Paciente') + ' escribió' : '🩺 Respondiste') + '</b> · ' + fAR(x.fecha) + (en ? ' <span class="mp-ya">✓ ya está en la HC</span>' : '') + '</div>'
+          + '<div class="mp-t">' + E(x.texto || '(sin texto)').replace(/\n/g, '<br>') + '</div>'
+          + (x.adjuntos && x.adjuntos.length ? '<div class="mp-adj">📎 ' + x.adjuntos.map(E).join(' · ') + '</div>' : '') + '</div></label>';
+      });
+      h += '</div>';
+    });
+    h += '<div class="mp-pie"><button type="button" class="mp-no">Cancelar</button><button type="button" class="mp-si">📥 Pasar a la HC</button></div>';
+    body.innerHTML = h;
+    body.querySelector('.mp-no').onclick = m.cerrar;
+    body.querySelector('.mp-si').onclick = async function(){
+      var b = this, sel = {};
+      body.querySelectorAll('input[data-id]:checked:not(:disabled)').forEach(function(c){ sel[c.dataset.id] = 1; });
+      var ids = Object.keys(sel); if(!ids.length){ alert('No tildaste ningún mail.'); return; }
+      b.disabled = true; b.textContent = '⏳ Guardando…';
+      var ahora = new Date(), reg = ahora.toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit', year:'numeric' }) + ' a las ' + ahora.toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', hour12:false }) + ' h';
+      var n = 0, errores = [];
+      for(var i = 0; i < hilos.length; i++){
+        var ms = porHilo[hilos[i]].filter(function(x){ return sel[x.id]; }).sort(function(a, b){ return a.fecha < b.fecha ? -1 : 1; });
+        if(!ms.length) continue;
+        var cont = '<div class="bloque-diferida" contenteditable="false" style="background:#fff7ed;border-left:3px solid #d97706;padding:6px 10px;margin:0 0 8px;font-size:12px;color:#92400e">🕓 <b>Carga diferida</b> · registrada el ' + reg + ' · 📧 consulta por mail del ' + fAR(ms[0].fecha).slice(0, 10) + '</div>'
+          + ms.map(function(x){
+              return '<div class="bloque-mail-paciente" data-gmail="' + E(x.id) + '" style="font-family:Arial,sans-serif;font-size:10pt;color:#1a2535;border-left:3px solid ' + (x.de === 'paciente' ? '#94a3b8' : '#4dbcbe') + ';padding:4px 10px;margin:0 0 6px;line-height:1.55">'
+                + '<strong>' + (x.de === 'paciente' ? '📧 Mail del paciente' : '📧 Respuesta por mail') + '</strong> <span style="font-size:8.5pt;color:#6b7a8d">(' + fAR(x.fecha) + ' h' + (x.asunto ? ' · ' + E(x.asunto) : '') + ')</span><br>'
+                + E(x.texto || '').replace(/\n/g, '<br>') + (x.adjuntos && x.adjuntos.length ? '<br><span style="font-size:8.5pt;color:#6b7a8d">📎 ' + x.adjuntos.map(E).join(' · ') + '</span>' : '') + '</div>';
+            }).join('');
+        var r = await sb.from('evoluciones').insert({ dni_paciente: p.dni, medico: currentUser.titulo + ' — ' + currentUser.mp, contenido_html: cont, fecha_hora: ms[0].fecha });
+        if(r.error) errores.push(r.error.message); else n++;
+      }
+      if(errores.length) alert('Se guardaron ' + n + ', pero hubo errores: ' + errores.join(' · '));
+      else if(window._atajoToast) _atajoToast('📥 ' + n + ' conversación' + (n === 1 ? '' : 'es') + ' en la HC como carga diferida');
+      m.cerrar();
+    };
+  };
+})();
+</script>
+<style>
+.mp-msg{font-size:13.5px;color:#475569;padding:18px 4px;line-height:1.5}
+.mp-ayuda{font-size:12.5px;color:#64748b;margin-bottom:10px;line-height:1.45}
+.mp-hilo{border:1px solid #e5e7eb;border-radius:12px;padding:8px 10px;margin-bottom:10px;background:#fbfdff}
+.mp-asunto{font-weight:700;font-size:13px;color:#1e293b;margin:0 0 6px}
+.mp-mail{display:flex;gap:9px;align-items:flex-start;padding:7px 8px;border-radius:9px;cursor:pointer;margin-bottom:4px;background:#fff;border:1px solid #eef2f7}
+.mp-mail,.mp-mail *{text-transform:none!important;letter-spacing:0!important}
+.mp-mail{font-weight:400!important}
+.mp-mail.yo{background:#f0fbfb;border-color:#cdeeee}
+.mp-mail.en{opacity:.55;cursor:default}
+.mp-mail input{width:16px;height:16px;accent-color:var(--teal);margin-top:2px;flex-shrink:0}
+.mp-h{font-size:12px;color:#64748b;margin-bottom:3px}
+.mp-h b{color:#334155}
+.mp-t{font-size:13px;color:#1f2937;line-height:1.5;max-height:160px;overflow:auto}
+.mp-adj{font-size:11.5px;color:#64748b;margin-top:3px}
+.mp-ya{color:#15803d;font-weight:700}
+.mp-pie{display:flex;justify-content:flex-end;gap:8px;margin-top:6px;position:sticky;bottom:-18px;background:#fff;padding:8px 0}
+.mp-pie button{padding:8px 14px;border-radius:9px;font:700 13px var(--font-main);cursor:pointer}
+.mp-no{border:1.5px solid #e5e7eb;background:#fff}
+.mp-si{border:none;background:var(--teal);color:#fff}
 </style>
 </body>
 </html>
