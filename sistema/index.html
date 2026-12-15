@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-15-0830';</script>
+  <script>var URCYM_BUILD = '2026-12-15-0900';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -22860,6 +22860,7 @@ async function _agFusionarYSubir(key,getObj){
 }
 function _agGuardarFusionado(key,getObj){
   _agGuardando[key]=(_agGuardando[key]||0)+1;
+  window._agCambios=window._agCambios||{}; window._agCambios[key]=(window._agCambios[key]||0)+1;
   var prev=_agColas[key]||Promise.resolve();
   var p=prev.then(function(){ return _agFusionarYSubir(key,getObj); });
   _agColas[key]=p.catch(function(){});
@@ -23548,7 +23549,6 @@ function renderGrid(){
       (function(bk2,bTime2,bProf2){
         bEl.addEventListener('click',function(e){
           e.stopPropagation();
-          if(!confirm('¿Desbloquear '+bTime2+(label?' ('+label+')':'')+'?')) return;
           delete blockedSlots[bk2];
           saveBlocked();
           renderGrid();
@@ -24319,7 +24319,7 @@ function openModal(ds,time,key,forcedProf,freeTime){
   }
   document.getElementById('ag-modal-title').textContent=key?'Editar turno':'Nuevo turno';
   document.getElementById('ag-btn-delete').style.display=key?'inline-flex':'none';
-  var _bb=document.getElementById('ag-btn-bloquear'); if(_bb) _bb.style.display=(!key&&time&&!freeTime)?'inline-flex':'none';
+  var _bb=document.getElementById('ag-btn-bloquear'); if(_bb) _bb.style.display='none';
   // Ir a la HC del paciente del turno (solo profesionales; Secretaría no ve historias clínicas)
   (function(){
     var bh=document.getElementById('ag-btn-hc'); if(!bh) return;
@@ -28748,6 +28748,7 @@ loadLocal();  // async, carga en background y llama renderGrid al final
 
   async function _silentRefresh(){
     try{
+      var _cambiosAntes = JSON.stringify(window._agCambios||{});
       var rows = await sb.from('urcym_agenda_config').select('key,value')
         .in('key',['turnos','nl_blocks','disp_blocks','inst_blocks','offered_slots','blocked_slots']);
       if(!rows.data) return;
@@ -28777,8 +28778,8 @@ loadLocal();  // async, carga en background y llama renderGrid al final
             var i=JSON.parse(row.value);
             if(JSON.stringify(i)!==JSON.stringify(instBlocks)){instBlocks=i;try{localStorage.setItem(LS_INST,row.value);}catch(e){}changed=true;}
           }
-          if(row.key==='offered_slots'){if(_agGuardando.offered_slots>0)return;try{var _of=JSON.parse(row.value);_agSetBase('offered_slots',_of);if(JSON.stringify(_of)!==JSON.stringify(offeredSlots)){offeredSlots=_of;changed=true;}localStorage.setItem(LS_OFFERED,row.value);}catch(e){}}
-          if(row.key==='blocked_slots'){if(_agGuardando.blocked_slots>0)return;try{
+          if(row.key==='offered_slots'){if(_agGuardando.offered_slots>0)return;if(JSON.stringify(window._agCambios||{})!==_cambiosAntes)return;try{var _of=JSON.parse(row.value);_agSetBase('offered_slots',_of);if(JSON.stringify(_of)!==JSON.stringify(offeredSlots)){offeredSlots=_of;changed=true;}localStorage.setItem(LS_OFFERED,row.value);}catch(e){}}
+          if(row.key==='blocked_slots'){if(_agGuardando.blocked_slots>0)return;if(JSON.stringify(window._agCambios||{})!==_cambiosAntes)return;try{
             _agSetBase('blocked_slots',JSON.parse(row.value));
             var bs=JSON.parse(row.value);
             Object.keys(bs).forEach(function(k){if(bs[k]===true)bs[k]={label:''};});
