@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-15-1945';</script>
+  <script>var URCYM_BUILD = '2026-12-16-1345';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -49881,27 +49881,29 @@ document.addEventListener('click', async function(e){
       return;
     }
     var ya = await yaEnHC(p.dni);
-    var L = j.mails || [];
+    var L = (j.mails || []).filter(function(x){ return !/reaccion[oó] a trav[eé]s de Gmail|reacted (to this message )?via Gmail/i.test(x.texto || ''); });
+    var lim48 = Date.now() - 48 * 3600 * 1000;
     if(!L.length){ body.innerHTML = '<div class="mp-msg">No hay mails con <b>' + E(j.email) + '</b> en tu Gmail (últimos 3 años).</div>'; return; }
     // agrupado por conversación, la más reciente arriba
     var hilos = [], porHilo = {};
     L.forEach(function(x){ if(!porHilo[x.hilo]){ porHilo[x.hilo] = []; hilos.push(x.hilo); } porHilo[x.hilo].push(x); });
-    var h = '<div class="mp-ayuda">Tildá lo que va a la historia clínica. Cada conversación queda como <b>carga diferida</b>, con la fecha del mail. Lo citado y la firma del celular ya están sacados.</div>';
+    var h = '<div class="mp-ayuda">Tildá lo que va a la historia clínica. Cada conversación queda como <b>carga diferida</b>, con la fecha del mail. Lo citado y la firma del celular ya están sacados. Vienen tildados solo los de las <b>últimas 48 h</b>. <a href="#" class="mp-todo" data-v="1">Tildar todo</a> · <a href="#" class="mp-todo" data-v="0">Destildar todo</a></div><div class="mp-lista">';
     hilos.forEach(function(hid){
       var ms = porHilo[hid].slice().sort(function(a, b){ return a.fecha < b.fecha ? -1 : 1; });
       h += '<div class="mp-hilo"><div class="mp-asunto">' + E(ms[0].asunto.replace(/^(re|rv|fw|fwd):\s*/i, '') || '(sin asunto)') + '</div>';
       ms.forEach(function(x){
         var en = !!ya[x.id];
-        h += '<label class="mp-mail ' + x.de + (en ? ' en' : '') + '"><input type="checkbox" data-id="' + E(x.id) + '"' + (en ? ' disabled' : ' checked') + '>'
+        h += '<label class="mp-mail ' + x.de + (en ? ' en' : '') + '"><input type="checkbox" data-id="' + E(x.id) + '"' + (en ? ' disabled' : (Date.parse(x.fecha) >= lim48 ? ' checked' : '')) + '>'
           + '<div><div class="mp-h"><b>' + (x.de === 'paciente' ? '👤 ' + E(p.nombre || 'Paciente') + ' escribió' : '🩺 Respondiste') + '</b> · ' + fAR(x.fecha) + (en ? ' <span class="mp-ya">✓ ya está en la HC</span>' : '') + '</div>'
           + '<div class="mp-t">' + E(x.texto || '(sin texto)').replace(/\n/g, '<br>') + '</div>'
           + (x.adjuntos && x.adjuntos.length ? '<div class="mp-adj">📎 ' + x.adjuntos.map(E).join(' · ') + '</div>' : '') + '</div></label>';
       });
       h += '</div>';
     });
-    h += '<div class="mp-pie"><button type="button" class="mp-no">Cancelar</button><button type="button" class="mp-si">📥 Pasar a la HC</button></div>';
+    h += '</div><div class="mp-pie"><button type="button" class="mp-no">Cancelar</button><button type="button" class="mp-si">📥 Pasar a la HC</button></div>';
     body.innerHTML = h;
     body.querySelector('.mp-no').onclick = m.cerrar;
+    body.querySelectorAll('.mp-todo').forEach(function(a){ a.onclick = function(ev){ ev.preventDefault(); var v = a.dataset.v === '1'; body.querySelectorAll('input[data-id]:not(:disabled)').forEach(function(c){ c.checked = v; }); }; });
     body.querySelector('.mp-si').onclick = async function(){
       var b = this, sel = {};
       body.querySelectorAll('input[data-id]:checked:not(:disabled)').forEach(function(c){ sel[c.dataset.id] = 1; });
@@ -49944,7 +49946,9 @@ document.addEventListener('click', async function(e){
 .mp-t{font-size:13px;color:#1f2937;line-height:1.5;max-height:160px;overflow:auto}
 .mp-adj{font-size:11.5px;color:#64748b;margin-top:3px}
 .mp-ya{color:#15803d;font-weight:700}
-.mp-pie{display:flex;justify-content:flex-end;gap:8px;margin-top:6px;position:sticky;bottom:-18px;background:#fff;padding:8px 0}
+.mp-lista{max-height:58vh;overflow:auto;padding-right:4px}
+.mp-todo{color:var(--teal);font-weight:700;text-decoration:none;white-space:nowrap}
+.mp-pie{display:flex;justify-content:flex-end;gap:8px;margin-top:8px;background:#fff;padding:10px 0 0;border-top:1px solid #eef2f7}
 .mp-pie button{padding:8px 14px;border-radius:9px;font:700 13px var(--font-main);cursor:pointer}
 .mp-no{border:1.5px solid #e5e7eb;background:#fff}
 .mp-si{border:none;background:var(--teal);color:#fff}
@@ -49973,5 +49977,196 @@ document.addEventListener('click', async function(e){
   var t = setInterval(function(){ var m = document.getElementById('evh_med'); if(m){ m.title = 'Tocá un fármaco para cambiarle la dosis o la frecuencia'; clearInterval(t); } }, 1500);
 })();
 </script>
+<script>
+/* 🗓 Tabla de medicación para el paciente (desayuno · almuerzo · cena), con el diseño de URCyM.
+   Se arma con la medicación actual del encabezado; todo es editable antes de descargar o mandar.
+   Al descargar, imprimir o mandar por mail queda registrada en la HC. */
+(function(){
+  function E(v){ return String(v == null ? '' : v).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  var DXP = [
+    ['dx_obe','Obesidad'],['dx_sob','Sobrepeso'],['dx_dbt1','Diabetes tipo 1'],['dx_dbt2','Diabetes tipo 2'],['dx_dbt_otro','Diabetes'],
+    ['dx_predbt','Prediabetes'],['dx_hta','Hipertensión arterial'],['dx_hta_res','Hipertensión arterial resistente'],['dx_dis','Dislipemia'],['dx_lpa','Lipoproteína(a) elevada'],['dx_hf','Hipercolesterolemia familiar'],
+    ['dx_ms','Síndrome metabólico'],['dx_masld','Hígado graso (MASLD)'],['dx_hiperu','Ácido úrico elevado'],['dx_erc','Enfermedad renal crónica'],['dx_albuminuria','Albuminuria'],
+    ['dx_iam','Infarto agudo de miocardio'],['dx_coron','Enfermedad coronaria'],['dx_acv','ACV'],['dx_ait','AIT'],['dx_eap','Enfermedad arterial periférica'],['dx_atero_subcl','Aterosclerosis subclínica'],
+    ['dx_fa','Fibrilación auricular'],['dx_icc','Insuficiencia cardíaca'],['dx_hvi','Hipertrofia ventricular izquierda'],['dx_valv','Valvulopatía'],['dx_aaa','Aneurisma de aorta'],['dx_tev','Trombosis venosa / TEP'],
+    ['dx_sahos','Apnea del sueño (SAHOS)'],['dx_epoc','EPOC'],['dx_neu_dbt','Neuropatía diabética'],['dx_rp_dbt','Retinopatía diabética']
+  ];
+  var INY = /semaglut|ozempic|wegovy|tirzep|mounjaro|liraglut|saxenda|victoza|dulaglut|trulicity|insulin|glarg|degludec|detemir|lispro|aspart|glulisina|evolocumab|repatha|alirocumab|praluent|inclisiran|enoxa/i;
+  var NOCHE = /atorva|rosuva|simva|prava|pitava|lova|fluva|ezetimib.*(atorva|rosuva|simva)/i;
+  function snap(){ try { return (typeof evolClinicaSnapshot !== 'undefined' && evolClinicaSnapshot) || null; } catch(e){ return null; } }
+  function antecedentes(c){
+    if(!c) return '';
+    var out = [];
+    DXP.forEach(function(kv){ if(c[kv[0]]) out.push(kv[1]); });
+    if(c.dx_dbt1 || c.dx_dbt2) out = out.filter(function(x){ return x !== 'Diabetes'; });
+    if(c.otras_enfermedades) String(c.otras_enfermedades).split(',').map(function(s){ return s.trim(); }).filter(Boolean).forEach(function(x){ out.push(x); });
+    return out.join('\n');
+  }
+  function filasDe(meds){
+    return (meds || []).filter(function(m){ return m && m.farmaco; }).map(function(m){
+      var f = String(m.frecuencia || '').toLowerCase(), u = INY.test(m.farmaco) ? 'aplicación' : 'comprimido', uno = '1 ' + u;
+      var d = '', a = '', c = '';
+      if(/semana|7 d/.test(f)) d = '1 ' + u + ' por semana (siempre el mismo día)';
+      else if(/15 d/.test(f)) d = '1 ' + u + ' cada 15 días';
+      else if(/30 d|mes/.test(f)) d = '1 ' + u + ' por mes';
+      else if(/48/.test(f)) d = uno + ' (día por medio)';
+      else if(/(^|\D)(4|6|8) h/.test(f)) { d = uno; a = uno; c = uno; }
+      else if(/12/.test(f)) { d = uno; c = uno; }
+      else if(NOCHE.test(m.farmaco)) c = uno;
+      else d = uno;
+      return { inc:true, f:String(m.farmaco).toUpperCase(), dos:String(m.dosis || ''), d:d, a:a, c:c };
+    });
+  }
+  function armarHTML(o){
+    var logo = (typeof logoPNGB64 !== 'undefined' && logoPNGB64) ? '<img src="' + (String(logoPNGB64).indexOf('data:') === 0 ? logoPNGB64 : 'data:image/png;base64,' + logoPNGB64) + '" style="height:92px;width:92px;object-fit:contain">' : '';
+    var filas = o.filas.filter(function(r){ return r.inc && (r.f || r.dos); });
+    var cel = function(t){ var m = String(t || '').match(/^([^()]*)(\(.*\))?\s*$/); return '<td class="cel">' + (t ? E(m ? m[1].trim() : t) + (m && m[2] ? '<br><small>' + E(m[2]) + '</small>' : '') : '') + '</td>'; };
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + E(o.titulo) + '</title><style>'
+      + '@page{size:A4;margin:12mm}*{box-sizing:border-box}body{margin:0;font-family:"Encode Sans","Montserrat",Arial,sans-serif;color:#1a1a1a;background:#fff}'
+      + '.hoja{width:760px;margin:0 auto;padding:14px 4px}'
+      + '.cab{display:flex;align-items:stretch;margin-bottom:22px}.cab .bar{width:48px;background:#e5534b}.cab .tit{flex:1;border:3px solid #e5534b;border-left:none;display:flex;align-items:center;gap:12px;padding:26px 18px;font-size:25px;font-weight:700;letter-spacing:.02em}'
+      + '.cab .tit b{color:#e5534b;font-size:20px}.cab .lg{margin-left:10px;display:flex;align-items:center}'
+      + '.pac{text-align:center;font-size:21px;font-weight:600;letter-spacing:.03em;margin:4px 0 20px}'
+      + '.ant{display:flex;border:2px solid #e5534b;margin-bottom:22px}.ant .lat{width:46px;background:#e5534b;color:#fff;display:flex;align-items:center;justify-content:center}.ant .lat span{writing-mode:vertical-rl;transform:rotate(180deg);font-size:14px;letter-spacing:.04em}'
+      + '.ant .txt{padding:12px 14px;font-size:16px;line-height:1.5;white-space:pre-line;min-height:60px}'
+      + 'table{width:calc(100% + 20px);table-layout:fixed;border-collapse:separate;border-spacing:10px 10px;margin:0 -10px}'
+      + 'th{font-size:17px;font-weight:700;letter-spacing:.03em;padding:12px 8px;text-align:center}th.m{background:#f99a9a}th.f{background:none;border-bottom:2px solid #e5534b}th .ic{font-size:24px;margin-left:6px}'
+      + 'td.far{background:#fdcdd0;text-align:center;padding:10px 6px;font-size:15px;font-weight:600;letter-spacing:.04em}td.far .d{font-size:16px;font-weight:500;letter-spacing:0;margin-top:2px}'
+      + 'td.cel{background:#fdf5f5;text-align:center;padding:10px 6px;font-size:16px;color:#555;vertical-align:middle}td.cel small{font-size:12.5px;color:#666}'
+      + 'tr{page-break-inside:avoid}'
+      + '.al{margin-top:18px}.al .tag{display:inline-flex;align-items:center;gap:6px;background:#e5534b;color:#fff;border-radius:20px;padding:2px 26px 2px 3px;font-weight:700}.al .tag i{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#fff;color:#e5534b;font-style:normal;align-items:center;justify-content:center;font-size:15px}'
+      + '.al .box{background:#e5534b;color:#fff;font-size:16px;line-height:1.5;padding:10px 12px 18px;margin-top:8px;white-space:pre-line}'
+      + '.pie{margin-top:14px;font-size:11px;color:#888;text-align:right}'
+      + '</style></head><body><div class="hoja">'
+      + '<div class="cab"><div class="bar"></div><div class="tit"><b>&gt;&gt;</b> ' + E(o.titulo) + '</div><div class="lg">' + logo + '</div></div>'
+      + '<div class="pac">' + E(o.paciente) + '</div>'
+      + (o.ant.trim() ? '<div class="ant"><div class="lat"><span>Antecedentes</span></div><div class="txt">' + E(o.ant.trim()) + '</div></div>' : '')
+      + '<table><colgroup><col style="width:28%"><col style="width:24%"><col style="width:24%"><col style="width:24%"></colgroup><thead><tr><th class="f">FÁRMACOS <span class="ic">💊</span></th><th class="m">DESAYUNO <span class="ic">🥑</span></th><th class="m">ALMUERZO <span class="ic">🍗</span></th><th class="m">CENA <span class="ic">🍅</span></th></tr></thead><tbody>'
+      + filas.map(function(r){ return '<tr><td class="far">' + E(r.f) + (r.dos ? '<div class="d">' + E(r.dos) + '</div>' : '') + '</td>' + cel(r.d) + cel(r.a) + cel(r.c) + '</tr>'; }).join('')
+      + '</tbody></table>'
+      + (o.alarma.trim() ? '<div class="al"><span class="tag"><i>!</i></span><div class="box">' + E(o.alarma.trim()) + '</div></div>' : '')
+      + '<div class="pie">' + E(o.prof) + ' · ' + E(o.fecha) + '</div>'
+      + '</div></body></html>';
+  }
+  function resumenHC(o){
+    var filas = o.filas.filter(function(r){ return r.inc && (r.f || r.dos); });
+    return '<ul style="margin:2px 0 0 16px;padding:0">' + filas.map(function(r){
+      var t = [r.d && 'desayuno: ' + r.d, r.a && 'almuerzo: ' + r.a, r.c && 'cena: ' + r.c].filter(Boolean).join(' · ');
+      return '<li>' + E(r.f + (r.dos ? ' ' + r.dos : '')) + (t ? ' — ' + E(t) : '') + '</li>';
+    }).join('') + '</ul>';
+  }
+
+  window.abrirTablaMedicacion = function(){
+    var p = (typeof pacienteActual !== 'undefined') ? pacienteActual : null;
+    if(!p){ alert('Abrí primero un paciente.'); return; }
+    var s = snap() || {}, c = s.clinica || null;
+    var filas = filasDe(s.medicacion);
+    var hoy = new Date().toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit', year:'numeric' });
+    var prof = (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.titulo || '') : '';
+    var nom = (String(p.apellido || '').toUpperCase() + ' ' + String(p.nombre || '').split(' ')[0]).trim();
+    var m = _uiModal('🗓 Tabla de medicación para el paciente',
+      '<div class="tm-grid"><div class="tm-izq">'
+      + '<label class="tm-l">Título<input class="tm-tit" value="TRATAMIENTO FARMACOLÓGICO y CTEV"></label>'
+      + '<label class="tm-l">Paciente<input class="tm-pac" value="' + E(nom) + '"></label>'
+      + '<label class="tm-l">Antecedentes <span>(uno por renglón · vacío = no se muestra)</span><textarea class="tm-ant" rows="4">' + E(antecedentes(c)) + '</textarea></label>'
+      + '<div class="tm-l">Fármacos <span>(lo que escribas entre paréntesis sale más chico, ej.: 1 comprimido (30 minutos antes))</span></div>'
+      + '<div class="tm-filas"></div><button type="button" class="tm-add">+ Agregar fármaco</button>'
+      + '<label class="tm-l">Pautas de alarma <span>(vacío = no se muestra)</span><textarea class="tm-al" rows="3">Pautas de alarma: si presentaras dolor en el pecho, falta de aire / agitación, mareos o sensación de desmayo, consultar inmediatamente a la guardia.</textarea></label>'
+      + '<div class="tm-bot"><button type="button" class="tm-pdf">⬇ Descargar PDF</button><button type="button" class="tm-imp">🖨 Imprimir</button><button type="button" class="tm-mail">✉ Mandar por mail</button></div>'
+      + '<div class="tm-msg"></div>'
+      + '</div><div class="tm-der"><div class="tm-prevt">Vista previa</div><div class="tm-prevw"><iframe class="tm-prev"></iframe></div></div></div>');
+    try { m.box.parentNode.style.maxWidth = '1180px'; } catch(_){}
+    var $ = function(q){ return m.box.querySelector(q); };
+    var msg = function(t){ $('.tm-msg').textContent = t || ''; };
+    function pintarFilas(){
+      $('.tm-filas').innerHTML = filas.length ? filas.map(function(r, i){
+        return '<div class="tm-fila' + (r.inc ? '' : ' off') + '" data-i="' + i + '">'
+          + '<input type="checkbox" data-k="inc"' + (r.inc ? ' checked' : '') + ' title="Incluir en la tabla">'
+          + '<input data-k="f" value="' + E(r.f) + '" placeholder="Fármaco"><input data-k="dos" value="' + E(r.dos) + '" placeholder="Dosis">'
+          + '<input data-k="d" value="' + E(r.d) + '" placeholder="Desayuno"><input data-k="a" value="' + E(r.a) + '" placeholder="Almuerzo"><input data-k="c" value="' + E(r.c) + '" placeholder="Cena">'
+          + '<button type="button" class="tm-del" title="Quitar">✕</button></div>';
+      }).join('') : '<div class="tm-vacio">No hay medicación cargada en el encabezado. Agregá los fármacos acá.</div>';
+    }
+    function datos(){ return { titulo:$('.tm-tit').value.trim(), paciente:$('.tm-pac').value.trim(), ant:$('.tm-ant').value, alarma:$('.tm-al').value, filas:filas, prof:prof, fecha:hoy }; }
+    var tPrev = 0;
+    function prev(){ clearTimeout(tPrev); tPrev = setTimeout(function(){ var d = $('.tm-prev').contentDocument; d.open(); d.write(armarHTML(datos())); d.close(); escala(); }, 120); }
+    function escala(){ var w = $('.tm-prevw'), f = $('.tm-prev'); if(!w || !f) return; var k = Math.min(1, (w.clientWidth - 2) / 794); f.style.transform = 'scale(' + k + ')'; w.style.height = Math.ceil(1123 * k) + 'px'; }
+    window.addEventListener('resize', escala);
+    $('.tm-filas').addEventListener('input', function(e){
+      var f = e.target.closest('.tm-fila'); if(!f || !e.target.dataset.k) return;
+      var r = filas[+f.dataset.i], k = e.target.dataset.k;
+      if(k === 'inc'){ r.inc = e.target.checked; f.classList.toggle('off', !r.inc); } else r[k] = e.target.value;
+      prev();
+    });
+    $('.tm-filas').addEventListener('change', function(e){ if(e.target.dataset.k === 'inc'){ var f = e.target.closest('.tm-fila'); filas[+f.dataset.i].inc = e.target.checked; f.classList.toggle('off', !e.target.checked); prev(); } });
+    $('.tm-filas').addEventListener('click', function(e){ var b = e.target.closest('.tm-del'); if(!b) return; filas.splice(+b.closest('.tm-fila').dataset.i, 1); pintarFilas(); prev(); });
+    $('.tm-add').onclick = function(){ filas.push({ inc:true, f:'', dos:'', d:'', a:'', c:'' }); pintarFilas(); prev(); var ins = m.box.querySelectorAll('.tm-fila input[data-k="f"]'); if(ins.length) ins[ins.length - 1].focus(); };
+    ['.tm-tit','.tm-pac','.tm-ant','.tm-al'].forEach(function(q){ $(q).addEventListener('input', prev); });
+    function alaHC(porMail){
+      try { if(typeof _docLibreFechaAhora === 'function') _docLibreFechaAhora(); _docLibreAHC(p, 'Tabla de medicación para el paciente', resumenHC(datos()), porMail); } catch(e){ console.warn('tabla med HC', e); }
+    }
+    function controlar(){ if(!filas.some(function(r){ return r.inc && r.f; })){ alert('La tabla no tiene ningún fármaco.'); return false; } return true; }
+    $('.tm-pdf').onclick = async function(){
+      if(!controlar()) return; var b = this; b.disabled = true; msg('⏳ Pasando a PDF…');
+      try {
+        var html = armarHTML(datos());
+        var file = await _informeAPdf({ archivo:'Tabla_medicacion', fn:function(){ return html; } });
+        var a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+        alaHC(false); msg('');
+      } catch(e){ alert('No se pudo armar el PDF: ' + e.message); msg(''); }
+      b.disabled = false;
+    };
+    $('.tm-imp').onclick = function(){
+      if(!controlar()) return;
+      var w = window.open('', '_blank'); if(!w){ alert('El navegador bloqueó la ventana. Permití las ventanas emergentes para urcym.com.ar.'); return; }
+      w.document.open(); w.document.write(armarHTML(datos()).replace('</body>', '<script>setTimeout(function(){window.print();},400)<\/script></body>')); w.document.close();
+      alaHC(false);
+    };
+    $('.tm-mail').onclick = async function(){
+      if(!controlar()) return; var b = this;
+      try {
+        var email = await _mailPacienteAsegurado(p); if(!email) return;
+        if(!confirm('¿Mandar la tabla de medicación a ' + email + '?\n\nSale desde tu Gmail, con el PDF adjunto.')) return;
+        b.disabled = true; msg('⏳ Pasando a PDF…');
+        var html = armarHTML(datos());
+        var file = await _informeAPdf({ archivo:'Tabla_medicacion', fn:function(){ return html; } });
+        msg('⏳ Enviando…');
+        await _enviarDocPorMail({ tipo:'material', p:p, texto:'', doc:null, filename:'', materiales:[], extras:[file], resumen:['Tabla de medicación'], btn:b, okTxt:'Tabla de medicación enviada con el PDF adjunto' });
+        alaHC(true); msg('');
+      } catch(e){ b.disabled = false; msg(''); alert('No se pudo enviar: ' + e.message); }
+    };
+    pintarFilas(); prev();
+  };
+
+  // Botón al lado de la medicación del encabezado
+  var st = document.createElement('style');
+  st.textContent = '.tm-btn{display:inline-flex;align-items:center;gap:4px;margin:6px 0 0;padding:4px 10px;border-radius:8px;border:1px solid #fecaca;background:#fff5f5;color:#b4231a;font:700 11.5px var(--font-main);cursor:pointer}.tm-btn:hover{background:#fee2e2}'
+    + '.tm-grid{display:grid;grid-template-columns:560px 1fr;gap:16px;align-items:start}@media(max-width:1000px){.tm-grid{grid-template-columns:1fr}}'
+    + '.tm-l{display:block;font-size:12px;font-weight:700;color:#334155;margin:0 0 8px;text-transform:none!important;letter-spacing:0!important}.tm-l span{font-weight:400;color:#64748b}'
+    + '.tm-l input,.tm-l textarea{display:block;width:100%;margin-top:3px;padding:7px 9px;border:1.5px solid #e5e7eb;border-radius:8px;font:13px var(--font-main);background:#fff;min-height:0}'
+    + '.tm-fila{display:grid;grid-template-columns:18px 1.2fr .8fr 1fr 1fr 1fr 22px;gap:4px;margin-bottom:4px;align-items:center}.tm-fila.off input:not([type=checkbox]){opacity:.4}'
+    + '.tm-fila input{padding:5px 6px;border:1.5px solid #e5e7eb;border-radius:7px;font:12px var(--font-main);background:#fff;min-width:0;width:100%;min-height:0}.tm-fila input[type=checkbox]{width:16px;height:16px;accent-color:#e5534b}'
+    + '.tm-del{border:none;background:none;color:#94a3b8;cursor:pointer;font-size:14px}.tm-del:hover{color:#dc2626}'
+    + '.tm-add{border:1.5px dashed #fca5a5;background:#fff;color:#b4231a;border-radius:8px;padding:5px 10px;font:700 12px var(--font-main);cursor:pointer;margin:2px 0 12px}'
+    + '.tm-vacio{font-size:12.5px;color:#64748b;padding:8px;border:1.5px dashed #e5e7eb;border-radius:8px;margin-bottom:6px}'
+    + '.tm-bot{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}.tm-bot button{padding:8px 14px;border-radius:9px;font:700 13px var(--font-main);cursor:pointer;border:1.5px solid #e5e7eb;background:#fff}.tm-bot .tm-pdf{background:#e5534b;border-color:#e5534b;color:#fff}'
+    + '.tm-msg{font-size:12.5px;color:#64748b;margin-top:6px;min-height:16px}'
+    + '.tm-prevt{font-size:12px;font-weight:700;color:#64748b;margin-bottom:4px}.tm-prevw{position:relative;overflow:hidden;border:1px solid #e5e7eb;border-radius:10px;background:#fff}.tm-prev{position:absolute;left:0;top:0;width:794px;height:1123px;border:0;transform-origin:0 0;background:#fff}';
+  document.head.appendChild(st);
+  function ponerBoton(){
+    ['evh_med','hc_evh_med'].forEach(function(id){
+      var med = document.getElementById(id); if(!med || !med.parentNode) return;
+      if(med.parentNode.querySelector(':scope > .tm-btn')) return;
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'tm-btn'; b.textContent = '🗓 Tabla para el paciente';
+      b.title = 'Arma la tabla desayuno · almuerzo · cena con la medicación actual, para descargar o mandar por mail';
+      b.onclick = function(e){ e.stopPropagation(); window.abrirTablaMedicacion(); };
+      med.parentNode.insertBefore(b, med.nextSibling);
+    });
+  }
+  setInterval(ponerBoton, 1500); ponerBoton();
+})();
+</script>
+
 </body>
 </html>
