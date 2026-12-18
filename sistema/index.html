@@ -47000,6 +47000,10 @@ function _invToggleDroga(key){
   var okMail = function(m){ return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(m || '').trim()); };
   var fDMA = function(iso){ if(!iso) return ''; var d = new Date(iso); if(isNaN(d)) return String(iso).slice(0, 10); return d.toLocaleDateString('es-AR', { day:'2-digit', month:'2-digit', year:'numeric', timeZone:'America/Argentina/Buenos_Aires' }); };
   var sinAc = function(x){ return String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
+  /* Comunicado con diseño: si el mensaje es un HTML pegado, se manda tal cual ({{nombre}} → nombre de cada paciente) */
+  var esHtmlTx = function(t){ return /^\s*<(!doctype|html|body|table|div|p|center|h[1-6])\b/i.test(String(t || '')); };
+  var iframeHtml = function(html, nombre, alto){ var h = String(html || '').replace(/\{\{\s*nombre\s*\}\}/gi, E(nombre || '')); return '<iframe sandbox="" srcdoc="' + E(h) + '" style="width:100%;height:' + (alto || 520) + 'px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;display:block"></iframe>'; };
+  var muestraTexto = function(t, alto){ return esHtmlTx(t) ? iframeHtml(t, 'María', alto || 420) : E(t || '').replace(/\n/g, '<br>'); };
   var PLANT = {
     guia: { asunto: 'Actualización de la guía', texto: 'Te escribimos para compartirte la versión actualizada de la guía. La tenés en el archivo adjunto.' },
     vac: { asunto: 'Aviso: vacaciones', texto: 'Te avisamos que no vamos a estar atendiendo entre el __/__ y el __/__.\n\nSi necesitás una receta o tenés una consulta, escribinos antes de esa fecha. Ante una urgencia, acudí a la guardia más cercana.' },
@@ -47073,8 +47077,8 @@ function _invToggleDroga(key){
         + '<div class="com-sec"><div class="com-st">2 · Mensaje</div>'
         + '<div class="com-pl">Plantillas: <button type="button" data-p="guia">📘 Guía actualizada</button><button type="button" data-p="vac">🌴 Vacaciones</button><button type="button" data-p="aviso">📢 Aviso</button></div>'
         + '<div class="com-row"><input type="text" class="com-asunto" placeholder="Asunto del mail" value="' + E(st.asunto) + '"><select class="com-prof" title="Sale desde el Gmail de…"><option value="BG"' + (st.prof === 'BG' ? ' selected' : '') + '>Firma: Dra. Guerrero</option><option value="OB"' + (st.prof === 'OB' ? ' selected' : '') + '>Firma: Dr. Bertani</option></select></div>'
-        + '<div class="com-hola">Hola <i>(nombre de cada paciente)</i>,</div>'
-        + '<textarea class="com-texto" rows="6" placeholder="Escribí el mensaje…">' + E(st.texto) + '</textarea>'
+        + holaHtml()
+        + '<textarea class="com-texto" rows="6" placeholder="Escribí el mensaje… (o pegá un HTML con diseño: se manda tal cual)">' + E(st.texto) + '</textarea>'
         + '<div class="com-nota">Cada paciente lo recibe por separado (nadie ve los mails de los demás), con su nombre.</div></div>'
         + '<div class="com-sec"><div class="com-st">3 · Adjuntos <span>(opcional)</span></div>'
         + '<div class="com-adj-compu"></div><input type="file" class="com-file" multiple accept="application/pdf,image/*" style="display:none"><button type="button" class="com-file-btn">📎 Archivo de la compu (ej. el PDF de la guía)</button>'
@@ -47086,7 +47090,8 @@ function _invToggleDroga(key){
       bd.querySelectorAll('[data-f]').forEach(function(el){ el.addEventListener(el.tagName === 'INPUT' && el.type !== 'date' ? 'input' : 'change', function(){ F[el.dataset.f] = el.value; pintarLista(); }); });
       // mensaje
       var as = bd.querySelector('.com-asunto'), tx = bd.querySelector('.com-texto'), pr = bd.querySelector('.com-prof');
-      as.oninput = function(){ st.asunto = as.value; pintarPie(); }; tx.oninput = function(){ st.texto = tx.value; pintarPie(); }; pr.onchange = function(){ st.prof = pr.value; };
+      as.oninput = function(){ st.asunto = as.value; pintarPie(); };
+      tx.oninput = function(){ var antes = esHtmlTx(st.texto); st.texto = tx.value; if(antes !== esHtmlTx(st.texto)){ var h = bd.querySelector('.com-hola'); if(h) h.outerHTML = holaHtml(); } pintarPie(); }; pr.onchange = function(){ st.prof = pr.value; };
       bd.querySelectorAll('.com-pl button').forEach(function(b){ b.onclick = function(){
         var p = PLANT[b.dataset.p]; if((st.texto || st.asunto) && !confirm('¿Reemplazar el asunto y el mensaje que escribiste?')) return;
         st.asunto = as.value = p.asunto; st.texto = tx.value = p.texto; tx.focus(); pintarPie(); }; });
@@ -47132,7 +47137,16 @@ function _invToggleDroga(key){
       fz.textContent = falta ? '⚠️ ' + falta : '';
       var as0 = bd.querySelector('.com-asunto'); if(as0) as0.classList.toggle('com-req', !!n && !st.asunto.trim());
     }
+    function holaHtml(){
+      return esHtmlTx(st.texto)
+        ? '<div class="com-hola" style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:7px 10px;color:#065f46">🎨 <b>Mensaje con diseño (HTML)</b>: se manda tal cual, con sus colores. Poné <code>{{nombre}}</code> donde va el nombre de cada paciente; el saludo y la firma van dentro de tu diseño. Mirá la 👁 Vista previa antes de enviar.</div>'
+        : '<div class="com-hola">Hola <i>(nombre de cada paciente)</i>,</div>';
+    }
     function cuerpoMuestra(nombre){
+      if(esHtmlTx(st.texto)){
+        var adjH = archivos.map(function(a){ return '<li>📎 ' + E(a.file.name) + '</li>'; }).concat(materiales.filter(function(m){ return st.mats[m.id]; }).map(function(m){ return '<li>📎 ' + E(m.nombre) + '</li>'; })).join('');
+        return '<div class="com-mail"><div class="com-mail-as"><b>Asunto:</b> ' + E(st.asunto) + '</div>' + iframeHtml(st.texto, nombre, 560) + (adjH ? '<ul>' + adjH + '</ul>' : '') + '</div>';
+      }
       var par = E(st.texto).split(/\n{2,}/).map(function(p){ return '<p>' + p.replace(/\n/g, '<br>') + '</p>'; }).join('');
       var adj = archivos.map(function(a){ return '<li>📎 ' + E(a.file.name) + '</li>'; }).concat(materiales.filter(function(m){ return st.mats[m.id]; }).map(function(m){ return '<li>📎 ' + E(m.nombre) + '</li>'; })).join('');
       return '<div class="com-mail"><div class="com-mail-as"><b>Asunto:</b> ' + E(st.asunto) + '</div><div class="com-mail-c"><h3>' + E(st.asunto) + '</h3><p>Hola ' + E(nombre) + ',</p>' + par + (adj ? '<ul>' + adj + '</ul>' : '') + '<p>Saludos,<br><b>' + (st.prof === 'OB' ? 'Dr. Omar Bertani' : 'Dra. Bárbara Guerrero') + '</b></p><p class="pie">Este es un mensaje informativo para los pacientes de URCyM.</p></div></div>';
@@ -47203,7 +47217,7 @@ function _invToggleDroga(key){
         try {
           var fd = new FormData();
           fd.append('accion', 'staff_comunicado'); fd.append('comunicado_id', id); fd.append('dni', p.dni); fd.append('prof', st.prof);
-          fd.append('asunto', st.asunto.trim()); fd.append('texto', st.texto.trim());
+          fd.append('asunto', st.asunto.trim()); fd.append('texto', st.texto.trim()); if(esHtmlTx(st.texto)) fd.append('html', '1');
           fd.append('adjuntos', JSON.stringify(adjs)); if(matsSel.length) fd.append('materiales', matsSel.map(function(m){ return m.id; }).join(','));
           var r = await fetch(FN, { method:'POST', body: fd }); var j = await r.json().catch(function(){ return {}; });
           if(!r.ok) throw new Error(j.error || ('Error ' + r.status));
@@ -47234,7 +47248,7 @@ function _invToggleDroga(key){
       bd.innerHTML = !(r.data || []).length ? '<div class="com-nota" style="padding:20px;text-align:center">Todavía no mandaste comunicados.</div>'
         : (r.data || []).map(function(c){ var k = cuenta[c.id] || {}; var adj = (c.adjuntos || []).map(function(a){ return a.nombre; }).join(', ');
           return '<details class="com-h"><summary><span class="f">' + fDMA(c.creado) + '</span><b>' + E(c.asunto) + '</b><span class="k">✅ ' + (k.enviado || 0) + (k.error ? ' · ❌ ' + k.error : '') + ' de ' + (c.n_destinatarios || '?') + '</span></summary>'
-            + '<div class="com-h-b"><div class="com-nota">' + (c.prof === 'OB' ? 'Dr. Bertani' : 'Dra. Guerrero') + (adj ? ' · 📎 ' + E(adj) : '') + '</div><div class="com-h-t">' + E(c.texto || '').replace(/\n/g, '<br>') + '</div>'
+            + '<div class="com-h-b"><div class="com-nota">' + (c.prof === 'OB' ? 'Dr. Bertani' : 'Dra. Guerrero') + (adj ? ' · 📎 ' + E(adj) : '') + '</div><div class="com-h-t">' + muestraTexto(c.texto) + '</div>'
             + (function(){ var q = (quien[c.id] || []).slice().sort(function(a, b){ return nomDe(a.dni_paciente).localeCompare(nomDe(b.dni_paciente), 'es'); }); if(!q.length) return '';
                 return '<div class="com-lbl-q">👥 A quiénes (' + q.length + ')</div><div class="com-quien">' + q.map(function(e){ return '<span class="' + (e.estado === 'enviado' ? 'ok' : 'mal') + '">' + (e.estado === 'enviado' ? '✓ ' : e.estado === 'sin_mail' ? '⚠️ ' : '❌ ') + E(nomDe(e.dni_paciente)) + '</span>'; }).join('') + '</div>'
                   + '<div class="com-rep"><button type="button" data-rep="' + c.id + '">🔁 Mandar otro mensaje a este grupo</button><button type="button" data-rep2="' + c.id + '">📋 Mismo grupo y mismo mensaje</button></div>'; })()
@@ -47275,7 +47289,7 @@ function _invToggleDroga(key){
     var m = _uiModal('✉ Comunicados enviados', '<div style="font-size:12px;color:#64748b;margin-bottom:8px">Mensajes generales (no son evoluciones).</div>' + envs.map(function(e){ var c = porId[e.comunicado_id] || {};
       var est = e.estado === 'enviado' ? '✅' : e.estado === 'sin_mail' ? '⚠️ sin mail' : '❌ no salió';
       return '<details style="border:1px solid #e5e7eb;border-radius:9px;padding:7px 10px;margin:0 0 6px"><summary style="cursor:pointer;font-size:13.5px"><b>' + fDMA(e.fecha) + '</b> · ' + E(c.asunto || '(comunicado)') + ' <span style="font-size:12px">' + est + '</span></summary>'
-        + '<div style="font-size:13px;color:#334155;margin-top:6px;white-space:pre-wrap">' + E(c.texto || '') + '</div>' + ((c.adjuntos || []).length ? '<div style="font-size:12px;color:#64748b;margin-top:4px">📎 ' + E(c.adjuntos.map(function(a){ return a.nombre; }).join(', ')) + '</div>' : '') + '</details>'; }).join(''));
+        + (esHtmlTx(c.texto) ? '<div style="margin-top:6px">' + muestraTexto(c.texto) + '</div>' : '<div style="font-size:13px;color:#334155;margin-top:6px;white-space:pre-wrap">' + E(c.texto || '') + '</div>') + ((c.adjuntos || []).length ? '<div style="font-size:12px;color:#64748b;margin-top:4px">📎 ' + E(c.adjuntos.map(function(a){ return a.nombre; }).join(', ')) + '</div>' : '') + '</details>'; }).join(''));
     m.bg.style.zIndex = 100090;
   }
   (function(){
