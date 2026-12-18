@@ -47035,6 +47035,37 @@ function _invToggleDroga(key){
     document.body.appendChild(bg);
     var bd = bg.querySelector('.com-bd');
     var enviando = false;
+    /* Ventana movible (arrastrando el título), redimensionable (esquina de abajo a la derecha) y minimizable:
+       al moverla, el fondo deja de oscurecerse y se puede ver y usar el sistema de atrás. */
+    (function(){
+      var box = bg.querySelector('.com-box'), hd = bg.querySelector('.com-hd');
+      hd.title = 'Arrastrá para mover la ventana';
+      var bMin = document.createElement('button'); bMin.type = 'button'; bMin.className = 'com-min'; bMin.title = 'Minimizar'; bMin.textContent = '—';
+      bg.querySelector('.com-x').before(bMin);
+      function flotar(){
+        if(box.classList.contains('flot')) return;
+        var r = box.getBoundingClientRect();
+        box.style.left = r.left + 'px'; box.style.top = Math.max(8, r.top) + 'px'; box.style.width = r.width + 'px';
+        box.style.height = Math.min(r.height, window.innerHeight * 0.9) + 'px';
+        box.classList.add('flot'); bg.classList.add('flot');
+      }
+      bMin.onclick = function(e){ e.stopPropagation(); var min = !bg.classList.contains('min'); flotar(); bg.classList.toggle('min', min); bMin.textContent = min ? '▢' : '—'; bMin.title = min ? 'Restaurar' : 'Minimizar'; };
+      hd.addEventListener('click', function(e){ if(bg.classList.contains('min') && !e.target.closest('button')) bMin.click(); });
+      hd.addEventListener('pointerdown', function(e){
+        if(e.button !== 0 || e.target.closest('button') || bg.classList.contains('min')) return;
+        flotar();
+        var r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+        try { hd.setPointerCapture(e.pointerId); } catch(_){}
+        var mv = function(ev){
+          var x = Math.max(120 - r.width, Math.min(window.innerWidth - 120, ev.clientX - dx));
+          var y = Math.max(0, Math.min(window.innerHeight - 50, ev.clientY - dy));
+          box.style.left = x + 'px'; box.style.top = y + 'px';
+        };
+        var up = function(){ hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); };
+        hd.addEventListener('pointermove', mv); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
+        e.preventDefault();
+      });
+    })();
     bg.querySelector('.com-x').onclick = function(){ if(enviando && !confirm('Se está enviando. ¿Cerrar igual? (lo que falta no se manda)')) return; enviando = false; bg.remove(); };
     bg.querySelectorAll('.com-tabs button').forEach(function(b){ b.onclick = function(){ if(enviando) return; bg.querySelectorAll('.com-tabs button').forEach(function(x){ x.classList.toggle('on', x === b); }); if(b.dataset.t === 'hist') pintarHist(); else pintarNuevo(); }; });
     try { D = await traerDatos(); } catch(e){ bd.innerHTML = '<div class="com-err">No se pudieron traer los pacientes: ' + E(e.message || e) + '</div>'; return; }
@@ -47321,6 +47352,15 @@ function _invToggleDroga(key){
 .com-tabs button.on{background:var(--teal);border-color:var(--teal);color:#fff}
 .com-x{border:none;background:none;font-size:24px;color:#64748b;cursor:pointer;line-height:1}
 .com-bd{padding:14px 18px 18px}
+.com-hd{cursor:move;user-select:none}
+.com-min{border:none;background:none;font-size:20px;font-weight:700;color:#64748b;cursor:pointer;line-height:1;padding:0 4px}
+.com-min:hover,.com-x:hover{color:#0f172a}
+.com-bg.flot{background:transparent;pointer-events:none;padding:0;overflow:visible}
+.com-bg.flot .com-box{position:fixed;pointer-events:auto;margin:0;max-width:none;resize:both;overflow:hidden;min-width:380px;min-height:140px}
+.com-bg.flot .com-bd{overflow:auto;flex:1;min-height:0}
+.com-bg.min .com-box{left:auto!important;right:16px;top:auto!important;bottom:16px;width:auto!important;height:auto!important;min-width:0;min-height:0;resize:none;cursor:pointer}
+.com-bg.min .com-hd{border-bottom:none;cursor:pointer}
+.com-bg.min .com-bd,.com-bg.min .com-tabs{display:none}
 .com-cargando{padding:30px;text-align:center;color:#64748b}
 .com-err{color:#b91c1c;font-size:13.5px;padding:10px}
 .com-sec{margin-bottom:16px}
@@ -50499,5 +50539,147 @@ document.addEventListener('click', async function(e){
 })();
 </script>
 
+<script>
+/* ══ 🪟 Ventanas movibles y minimizables (todas las del sistema) ══
+   Detecta cualquier ventana emergente (fondo oscuro que tapa la pantalla + caja) y le agrega:
+   · "✥ mover" arriba de la caja, y también se arrastra desde la franja del título (los primeros ~46 px).
+     Al moverla, el fondo deja de oscurecerse y se puede ver y usar lo de atrás. Se agranda/achica desde la esquina.
+   · "—" minimizar: queda una píldora abajo a la derecha; al tocarla vuelve igual (no se pierde nada de lo escrito).
+   No toca la lógica de cada ventana. Se excluyen: Comunicado (tiene lo suyo), visor de fotos y el login. */
+(function(){
+  if(window._vmInit) return; window._vmInit = true;
+  var css = document.createElement('style');
+  css.textContent = '.vm-flot{background:transparent!important;pointer-events:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}'
+    + '.vm-flot .vm-box{position:fixed!important;margin:0!important;pointer-events:auto!important;resize:both;overflow:auto!important;max-width:none!important;max-height:96vh!important;min-width:300px;min-height:120px;transform:none!important;animation:none!important;box-shadow:0 18px 50px rgba(0,0,0,.3)!important}'
+    + '.vm-min{display:none!important}'
+    + '.vm-bar{position:fixed;display:flex;gap:2px;align-items:center;background:rgba(15,23,42,.82);border-radius:999px;padding:3px 4px;box-shadow:0 4px 14px rgba(0,0,0,.25);user-select:none;touch-action:none}'
+    + '.vm-bar button{border:none;background:none;color:#fff;font:600 12px/1 var(--font-main,system-ui,sans-serif);padding:5px 9px;border-radius:999px;cursor:pointer}'
+    + '.vm-bar button:hover{background:rgba(255,255,255,.18)}'
+    + '.vm-bar .vm-grip{cursor:move;touch-action:none}'
+    + '.vm-drag,.vm-drag *{user-select:none!important}';
+  document.head.appendChild(css);
+  var SEL = '.modal-overlay, .ui-modal-bg, [class*="-bg"], [class*="overlay"], body > div';
+  var NO = '.com-bg, .vfg, #loginCard, .chip-min-flotante, .vm-bar, [data-vm="no"]';
+  var V = [], nChip = 0;
+  var esc = function(t){ return String(t == null ? '' : t).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); };
+  function vis(el){ if(!el.isConnected) return false; var cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0'; }
+  function esOverlay(el){
+    if(el.matches(NO) || el.closest('.vm-bar')) return false;
+    var cs = getComputedStyle(el); if(cs.position !== 'fixed') return false;
+    var r = el.getBoundingClientRect(); if(r.width < innerWidth * .95 || r.height < innerHeight * .95) return false;
+    if(el.querySelector('input[type="password"]')) return false;   // pantallas de ingreso: nunca
+    return true;
+  }
+  function cajaDe(ov){
+    var p = ov;
+    for(var d = 0; d < 3; d++){
+      var best = null, area = 0;
+      Array.prototype.forEach.call(p.children, function(c){ if(c.matches('script,style,link,.vm-bar')) return; var r = c.getBoundingClientRect(); if(r.width * r.height > area){ area = r.width * r.height; best = c; } });
+      if(!best) return null;
+      var r = best.getBoundingClientRect();
+      if(r.width < innerWidth * .97 && r.height > 40) return best;
+      p = best;
+    }
+    return null;
+  }
+  function titulo(bx){ var t = bx.querySelector('h1,h2,h3,h4,.modal-title,.ui-modal-titulo,b,strong'); var s = ((t && t.textContent) || bx.textContent || '').replace(/\s+/g, ' ').trim(); return s.slice(0, 40) || 'Ventana'; }
+  function zDe(ov){ var z = parseInt(getComputedStyle(ov).zIndex, 10); return isNaN(z) ? 1000 : z; }
+  function track(ov){
+    for(var i = 0; i < V.length; i++) if(V[i].ov === ov) return;
+    var bx = cajaDe(ov); if(!bx) return;
+    var v = { ov: ov, bx: bx, estilo: bx.getAttribute('style'), flot: false, min: false, chip: null };
+    var propio = !!bx.querySelector('button[onclick*="minimizarModal"]');   // ya tiene su propio "minimizar" (Datos clínicos, Indicaciones…)
+    var bar = document.createElement('div'); bar.className = 'vm-bar';
+    bar.innerHTML = '<button type="button" class="vm-grip" title="Arrastrá para mover la ventana (y ver lo de atrás)">✥ mover</button>' + (propio ? '' : '<button type="button" class="vm-mini" title="Minimizar (no se pierde lo escrito)">—</button>');
+    bar.style.zIndex = zDe(ov) + 1;
+    document.body.appendChild(bar); v.bar = bar;
+    var g = bar.querySelector('.vm-grip'); g.addEventListener('pointerdown', function(e){ arrastrar(v, e, g, true); });
+    var bm = bar.querySelector('.vm-mini'); if(bm) bm.onclick = function(){ minimizar(v); };
+    V.push(v); ubicar(v);
+  }
+  function flotar(v){
+    if(v.flot) return;
+    var r = v.bx.getBoundingClientRect();
+    v.ov.classList.add('vm-flot'); v.bx.classList.add('vm-box');
+    v.bx.style.left = r.left + 'px'; v.bx.style.top = Math.max(4, r.top) + 'px';
+    v.bx.style.width = r.width + 'px'; v.bx.style.height = Math.min(r.height, innerHeight * .92) + 'px';
+    v.flot = true;
+  }
+  function arrastrar(v, e, el, yaFlota){
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    var x0 = e.clientX, y0 = e.clientY, movio = false, r = null, dx = 0, dy = 0;
+    var empezar = function(){ flotar(v); r = v.bx.getBoundingClientRect(); dx = x0 - r.left; dy = y0 - r.top; movio = true; document.documentElement.classList.add('vm-drag'); };
+    if(yaFlota) empezar();
+    try { el.setPointerCapture(e.pointerId); } catch(_){}
+    var mv = function(ev){
+      if(!movio){ if(Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 5) return; empezar(); }
+      var x = Math.max(100 - r.width, Math.min(innerWidth - 100, ev.clientX - dx));
+      var y = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy));
+      v.bx.style.left = x + 'px'; v.bx.style.top = y + 'px'; ubicar(v);
+    };
+    var up = function(){ el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); document.documentElement.classList.remove('vm-drag'); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    if(yaFlota) e.preventDefault();
+  }
+  // Arrastrar desde la franja del título de la ventana (no desde botones ni campos)
+  document.addEventListener('pointerdown', function(e){
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    var t = e.target; if(!t || !t.closest) return;
+    if(t.closest('input,textarea,select,button,a,label,summary,[contenteditable="true"],[contenteditable=""],.vm-bar,iframe')) return;
+    for(var i = V.length - 1; i >= 0; i--){
+      var v = V[i]; if(v.min || !v.bx.contains(t)) continue;
+      var r = v.bx.getBoundingClientRect();
+      if(e.clientY - r.top <= 46) arrastrar(v, e, t, false);
+      return;
+    }
+  }, true);
+  function reacomodar(){ if(typeof _reacomodarChipsMinimizados === 'function') _reacomodarChipsMinimizados(); }
+  function minimizar(v){
+    v.min = true; v.ov.classList.add('vm-min'); v.bar.style.display = 'none';
+    var chip = document.createElement('div'); chip.className = 'chip-min-flotante'; chip.id = 'chip-min-vm' + (++nChip); chip.setAttribute('role', 'button');
+    chip.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:100100;background:var(--blue,#3089ca);color:white;padding:14px 18px;border-radius:50px;box-shadow:0 6px 20px rgba(48,137,202,.35);cursor:pointer;font-family:var(--font-main);font-weight:600;font-size:13px;display:flex;align-items:center;gap:10px;user-select:none';
+    chip.innerHTML = '🪟 <span>' + esc(titulo(v.bx)) + '</span><span style="opacity:.85;font-size:11px;font-weight:500;border-left:1px solid rgba(255,255,255,.4);padding-left:8px">tocá para continuar</span>';
+    chip.onclick = function(){ restaurar(v); };
+    document.body.appendChild(chip); v.chip = chip; reacomodar();
+  }
+  function restaurar(v){ v.min = false; v.ov.classList.remove('vm-min'); v.bar.style.display = ''; if(v.chip){ v.chip.remove(); v.chip = null; } reacomodar(); ubicar(v); }
+  function soltar(v){
+    v.bar.remove(); if(v.chip){ v.chip.remove(); v.chip = null; }
+    v.ov.classList.remove('vm-flot', 'vm-min'); v.bx.classList.remove('vm-box');
+    if(v.flot){ if(v.estilo == null) v.bx.removeAttribute('style'); else v.bx.setAttribute('style', v.estilo); }
+    reacomodar();
+  }
+  function ubicar(v){
+    if(v.min) return;
+    var r = v.bx.getBoundingClientRect(), b = v.bar, w = b.offsetWidth || 110;
+    var arriba = r.top >= 34;
+    var top = arriba ? r.top - 30 : r.top + 4, left = arriba ? r.right - w - 6 : r.left + r.width / 2 - w / 2;
+    b.style.top = Math.max(2, Math.min(innerHeight - 30, top)) + 'px';
+    b.style.left = Math.max(4, Math.min(innerWidth - w - 4, left)) + 'px';
+  }
+  function scan(){
+    for(var i = V.length - 1; i >= 0; i--){
+      var v = V[i];
+      var fuera = !v.ov.isConnected || !v.bx.isConnected || !v.ov.contains(v.bx)
+        || (v.min ? (v.ov.classList.contains('modal-overlay') && !v.ov.classList.contains('open')) : !vis(v.ov));
+      if(fuera){ soltar(v); V.splice(i, 1); }
+    }
+    Array.prototype.forEach.call(document.querySelectorAll(SEL), function(el){ if(vis(el) && esOverlay(el)) track(el); });
+    V.forEach(ubicar);
+  }
+  var tm = null;
+  function pedir(){ if(tm) return; tm = setTimeout(function(){ tm = null; try { scan(); } catch(e){ console.warn('[ventanas]', e); } }, 120); }
+  new MutationObserver(function(muts){
+    for(var i = 0; i < muts.length; i++){
+      var t = muts[i].target;
+      if(muts[i].type === 'attributes' && t.classList && (t.classList.contains('vm-bar') || t.classList.contains('chip-min-flotante'))) continue;
+      pedir(); return;
+    }
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'open', 'hidden'] });
+  window.addEventListener('resize', pedir);
+  document.addEventListener('scroll', function(){ V.forEach(ubicar); }, true);
+  pedir();
+})();
+</script>
 </body>
 </html>
