@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-23-2115';</script>
+  <script>var URCYM_BUILD = '2026-12-23-2240';</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -934,6 +934,13 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
 #agenda-app .ag-turno.asist-atendido .ag-turno-prof{color:#14532D !important;opacity:.75;}
 #agenda-app .ag-turno.asist-ausente{background:#FCE4E4 !important;color:#7F1D1D !important;}
 #agenda-app .ag-turno.asist-ausente .ag-turno-prof{color:#7F1D1D !important;opacity:.75;}
+/* Sin cargo: todo en gris, pero sólido y con el borde de color del profesional → turno activo */
+#agenda-app .ag-turno.ag-sincargo{background:#E5E7EB !important;color:#4B5563 !important;}
+#agenda-app .ag-turno.ag-sincargo .ag-turno-prof{color:#4B5563 !important;}
+#agenda-app .ag-turno.ag-sincargo.asist-presente{background:#E9E5D3 !important;color:#6B5A2E !important;}
+#agenda-app .ag-turno.ag-sincargo.asist-atendido{background:#D9E3DC !important;color:#3F5A4A !important;}
+#agenda-app .ag-turno.ag-sincargo.asist-ausente{background:#E8DCDC !important;color:#6E4646 !important;}
+#agenda-app .ag-sc-tag{font-size:8px;font-weight:700;line-height:1;padding:2px 4px;border-radius:4px;background:#6B7280;color:#fff;white-space:nowrap;}
 #agenda-app .ag-turno.cancelado{opacity:.55;text-decoration:line-through;}
 #agenda-app .ag-turno.ag-turno-extra{border:1.5px dashed #E59500 !important;box-shadow:inset 2px 0 0 #E59500;}
 #agenda-app .ag-turno.ag-turno-video{border:1.5px dashed #7B3FC4 !important;box-shadow:inset 2px 0 0 #7B3FC4;}
@@ -2061,6 +2068,7 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
               <span style="font-size:11px;color:#9ca3af;font-weight:400;">(no requiere seña ni pago)</span>
             </label>
           </div>
+          <input type="checkbox" id="ag-f-sincargo" style="display:none">
           <div class="ag-form-row-2" id="ag-pago-row">
             <div class="ag-form-row" style="margin-bottom:0"><label>Seña ($)</label><input type="number" id="ag-f-sena" placeholder="0" min="0"></div>
             <div class="ag-form-row" style="margin-bottom:0"><label>Estado de pago</label>
@@ -23071,6 +23079,7 @@ function agPopupMedioPago(key,x,y,modo){
       ev.stopPropagation();
       var tt=turnos[key]; if(!tt){pop.remove();return;}
       var _h=new Date(), hoy=_h.getFullYear()+'-'+String(_h.getMonth()+1).padStart(2,'0')+'-'+String(_h.getDate()).padStart(2,'0');
+      tt.sinCargo=undefined; // si paga o seña, deja de ser sin cargo
       if(esSena){
         tt.pago='señado'; tt.monto=undefined;
         tt.saldo_medio=undefined; tt.saldo_receptor=undefined; tt.saldo_fecha_cobro=undefined;
@@ -23101,6 +23110,12 @@ function agPopupMedioPago(key,x,y,modo){
   setTimeout(function(){
     document.addEventListener('mousedown',function h(e){ if(!pop.contains(e.target)){pop.remove();document.removeEventListener('mousedown',h);} });
   },0);
+}
+
+// Deja el turno sin ningún importe cargado (para "Sin cargo")
+function agLimpiarPago(tt){
+  tt.pago='sin-seña'; tt.sena='';
+  ['monto','cobro_fecha','sena_monto','sena_medio','sena_receptor','sena_fecha_cobro','saldo_medio','saldo_receptor','saldo_fecha_cobro'].forEach(function(f){ tt[f]=undefined; });
 }
 
 function openCtxMenu(e,key){
@@ -23197,7 +23212,18 @@ function openCtxMenu(e,key){
   menu.appendChild(mkItem(
     (sinCargo?'<span style="color:#185FA5">✓</span> ':'<span style="opacity:.3">○</span> ')+'Sin cargo',
     sinCargo?'#185FA5':'#374151',
-    function(){turnos[key].sinCargo=!sinCargo;saveLocal();renderGrid();}
+    function(){
+      var tt=turnos[key];
+      if(sinCargo){ tt.sinCargo=undefined; }
+      else {
+        // Si ya hay una seña o pago cargado (p. ej. la seña automática), avisar antes de sacarlo
+        var _pl=tt.osde?0:(tt.pago==='pagado'?(Number(tt.monto)||0):(Number(tt.sena_monto)||Number(tt.sena)||0));
+        if(_pl>0 && !confirm('Este turno tiene '+(tt.pago==='pagado'?'un pago cargado':'una seña cargada')+' de $'+_pl.toLocaleString('es-AR')+'.\n\nAl marcarlo sin cargo se borra ese importe (no suma en Cierre ni Finanzas). ¿Seguir?')) return;
+        if(!tt.osde) agLimpiarPago(tt);
+        tt.sinCargo=true;
+      }
+      saveLocal();renderGrid();
+    }
   ));
   var sep0=document.createElement('div');sep0.style.cssText='height:1px;background:#e5e7eb;margin:4px 0;';
   menu.appendChild(sep0);
@@ -24032,12 +24058,14 @@ function makeTurnoEl(t,key,hPx){
   var asistCls=t.asistencia==='presente'?' asist-presente'
     :(t.asistencia==='atendido'||t.asistencia==='asistio')?' asist-atendido'
     :t.asistencia==='ausente'?' asist-ausente':'';
-  el.className='ag-turno '+pc+asistCls+(t.estado==='cancelado'?' cancelado':'')+(t.extra?' ag-turno-extra':'')+(t.video?' ag-turno-video':'')+(t.reserva_pendiente?' ag-turno-pend':'');
+  el.className='ag-turno '+pc+asistCls+(t.estado==='cancelado'?' cancelado':'')+(t.extra?' ag-turno-extra':'')+(t.video?' ag-turno-video':'')+(t.reserva_pendiente?' ag-turno-pend':'')+(t.sinCargo?' ag-sincargo':'');
   el.dataset.key=key;
   var dc=t.osde?'osde':(t.pago||'sin-seña');
 
   var nameColor='';
-  if(t.sinCargo)nameColor='color:#185FA5;';
+  // Sin cargo: etiqueta S/C en lugar del puntito de pago (el punto queda si hay plata cargada)
+  var _conPlata=t.pago==='pagado'||t.pago==='señado'||t.osde;
+  var dotHtml=(t.sinCargo?'<span class="ag-sc-tag" title="Sin cargo">S/C</span>':'')+(t.sinCargo&&!_conPlata?'':'<div class="ag-dot '+dc+'"></div>');
 
   var tTime=key.split('_')[1]||'';
   var tEnd=nextSlotTime(tTime,t.prof,key.split('_')[0]);
@@ -24065,7 +24093,7 @@ function makeTurnoEl(t,key,hPx){
       +'</div>'
       +'<div class="ag-turno-right">'
       +videoBadge+estBadge
-      +'<div class="ag-dot '+dc+'"></div>'
+      +dotHtml
       +'</div>';
   } else {
     el.innerHTML='<div class="ag-turno-body">'
@@ -24075,7 +24103,7 @@ function makeTurnoEl(t,key,hPx){
       +'</div>'
       +'<div class="ag-turno-right">'
       +videoBadge+estBadge
-      +'<div class="ag-dot '+dc+'"></div>'
+      +dotHtml
       +'</div>';
   }
 
@@ -24437,6 +24465,7 @@ function openModal(ds,time,key,forcedProf,freeTime){
     document.getElementById('ag-f-pago').value=t.pago==='osde'?'sin-seña':(t.pago||'sin-seña');
     agSetMotivosSel(turnoMotivosArr(t));
     document.getElementById('ag-f-osde').checked=t.osde?true:false;
+    document.getElementById('ag-f-sincargo').checked=t.sinCargo===true;
     document.getElementById('ag-pago-row').style.display=t.osde?'none':'';
     // Medio de pago de la seña (efectivo/transferencia + quién la recibió)
     var senaMedioRowE=document.getElementById('ag-sena-medio-row');
@@ -24482,6 +24511,7 @@ function openModal(ds,time,key,forcedProf,freeTime){
     document.getElementById('ag-f-pago').value='sin-seña';
     agSetMotivosSel([]);
     document.getElementById('ag-f-osde').checked=false;
+    document.getElementById('ag-f-sincargo').checked=false;
     document.getElementById('ag-pago-row').style.display='';
     document.getElementById('ag-monto-row').style.display='none';
     document.getElementById('ag-f-monto').value='';
@@ -24888,7 +24918,8 @@ function openReprog(key){
     extra:isExtra?true:undefined,
     dur:isExtra?extraDur:undefined,
     video:isVideo3?true:undefined,
-    osde:osdeVal?true:undefined
+    osde:osdeVal?true:undefined,
+    sinCargo:document.getElementById('ag-f-sincargo').checked?true:undefined
   };
   // Turnos sacados online: conservar el vínculo con la reserva (Meet, comprobantes)
   ['autogestion','reserva_id','meet_link','email','telefono','sena_via','saldo_via','reserva_pendiente','osde_link','osde_link_at'].forEach(function(f){
@@ -41845,15 +41876,16 @@ function _cargaEstPrec(p){
   var pagoSelWrap = pago.closest('.ag-form-row'); if(pagoSelWrap) pagoSelWrap.style.display = 'none';
   var senaWrap = sena.closest('.ag-form-row'), senaLbl = senaWrap ? senaWrap.querySelector('label') : null;
   var pb = document.createElement('div'); pb.className = 'ag-form-row'; pb.id = 'ag-pago-btns';
-  pb.innerHTML = '<label>Pago</label><div class="ag-pills"><button type="button" data-p="sin-seña">Sin seña</button><button type="button" data-p="señado">Seña</button><button type="button" data-p="pagado">Pago total</button></div><div class="ag-pago-nota" id="ag-pago-nota"></div>';
+  pb.innerHTML = '<label>Pago</label><div class="ag-pills"><button type="button" data-p="sin-seña">Sin seña</button><button type="button" data-p="señado">Seña</button><button type="button" data-p="pagado">Pago total</button><button type="button" data-p="sin-cargo">Sin cargo</button></div><div class="ag-pago-nota" id="ag-pago-nota"></div>';
   pagoRow.parentElement.insertBefore(pb, pagoRow);
   pb.querySelectorAll('[data-p]').forEach(function(b){ b.onclick = function(){
-    var v = b.dataset.p;
-    if(v === 'sin-seña'){ sena.value = ''; fire(sena, 'input'); pago.value = 'sin-seña'; fire(pago, 'change'); }
+    var v = b.dataset.p, sc = $('ag-f-sincargo'); sc.checked = v === 'sin-cargo';
+    if(v === 'sin-seña' || v === 'sin-cargo'){ sena.value = ''; fire(sena, 'input'); pago.value = 'sin-seña'; fire(pago, 'change'); sena.dataset.auto = ''; }
     else if(v === 'señado'){ pago.value = 'señado'; fire(pago, 'change'); if(!sena.value.trim() && typeof agSenaSugerida === 'function'){ var s = agSenaSugerida(); if(s) sena.value = s; } fire(sena, 'input'); pago.value = 'señado'; }
     else { if(sena.dataset.auto === '1'){ sena.value = ''; fire(sena, 'input'); } pago.value = 'pagado'; fire(pago, 'change'); }
     sincronizar();
   }; });
+  $('ag-f-osde').addEventListener('change', function(){ if(this.checked) $('ag-f-sincargo').checked = false; });
   // selects de medio/receptor → botones
   function pastillas(id){
     var sel = $(id); if(!sel || sel.dataset.pills) return; sel.dataset.pills = '1'; sel.style.display = 'none';
@@ -41924,13 +41956,14 @@ function _cargaEstPrec(p){
     if(prRow) prRow.style.display = 'none';
     var p = pago.value, osde = $('ag-f-osde') && $('ag-f-osde').checked;
     pb.style.display = osde ? 'none' : '';
-    pb.querySelectorAll('[data-p]').forEach(function(b){ b.classList.toggle('sel', b.dataset.p === p); });
+    var sinC = $('ag-f-sincargo').checked;
+    pb.querySelectorAll('[data-p]').forEach(function(b){ b.classList.toggle('sel', b.dataset.p === (sinC ? 'sin-cargo' : p)); });
     var sv = parseFloat(sena.value) || 0;
     if(senaWrap) senaWrap.style.display = (p === 'señado' || (p === 'pagado' && sv > 0)) ? '' : 'none';
     if(senaLbl) senaLbl.textContent = p === 'pagado' ? 'Seña ya cobrada ($)' : 'Seña ($)';
     var nota = $('ag-pago-nota'), prof = $('ag-f-prof').value;
     var ar = (typeof getArancel === 'function') ? getArancel(prof, $('ag-f-date').value) : 0;
-    nota.textContent = osde ? '' : (p === 'señado' && sena.dataset.auto === '1' && sv ? '50% del arancel vigente · si pagó otra seña, cambiá el monto' : p === 'pagado' ? 'Total de la consulta abajo (arancel vigente) · editable' : '');
+    nota.textContent = osde ? '' : sinC && p === 'sin-seña' ? 'No se cobra: queda marcado en gris en la agenda' : (p === 'señado' && sena.dataset.auto === '1' && sv ? '50% del arancel vigente · si pagó otra seña, cambiá el monto' : p === 'pagado' ? 'Total de la consulta abajo (arancel vigente) · editable' : '');
     document.querySelectorAll('#ag-modal-bg .ag-medio').forEach(function(d){ var m = $(d.dataset.medio), r = $(d.dataset.rec); var v = m.value === 'efectivo' ? 'efectivo' : (r.value || 'consultorio');
       d.querySelectorAll('button').forEach(function(b){ b.classList.toggle('sel', b.dataset.mv === v); }); });
     ['ag-sena-receptor-wrap','ag-saldo-receptor-wrap'].forEach(function(id){ var w = $(id); if(w) w.style.setProperty('display', 'none', 'important'); });
@@ -41962,7 +41995,7 @@ function _cargaEstPrec(p){
 .ag-pills{display:flex;gap:6px;flex-wrap:wrap}
 .ag-pills button{padding:6px 12px;border:1.5px solid #d1d5db;border-radius:999px;background:#fff;font-size:12.5px;font-weight:600;color:#4b5563;cursor:pointer}
 .ag-pills button.sel{background:#185FA5;border-color:#185FA5;color:#fff}
-#ag-pago-btns [data-p="señado"].sel{background:#0f766e;border-color:#0f766e}#ag-pago-btns [data-p=pagado].sel{background:#1D9E75;border-color:#1D9E75}#ag-pago-btns [data-p="sin-seña"].sel{background:#64748b;border-color:#64748b}
+#ag-pago-btns [data-p="señado"].sel{background:#0f766e;border-color:#0f766e}#ag-pago-btns [data-p=pagado].sel{background:#1D9E75;border-color:#1D9E75}#ag-pago-btns [data-p="sin-cargo"].sel{background:#374151;border-color:#374151}#ag-pago-btns [data-p="sin-seña"].sel{background:#64748b;border-color:#64748b}
 .ag-pago-nota{font-size:11px;color:#6b7280;margin-top:4px;min-height:0}
 #ag-modal-bg .ag-modal{width:780px}
 .ag-2col{display:grid;grid-template-columns:1fr 1fr;gap:4px 26px;align-items:start}
