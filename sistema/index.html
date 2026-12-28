@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
   <meta charset="UTF-8" />
-  <script>var URCYM_BUILD = '2026-12-23-2345'; /* Desde esta fecha no se atiende por OSDE (solo particular). En Finanzas se sigue viendo hasta terminar de cobrar */ var OSDE_FIN = '2026-12-30', OSDE_FIN_FINANZAS = '2027-03-01', OSDE_FIN_ONLINE = '2027-01-01'; /* los que saca el paciente por la web: OSDE hasta el 31/12 */</script>
+  <script>var URCYM_BUILD = '2026-12-28-0930'; /* Desde esta fecha no se atiende por OSDE (solo particular). En Finanzas se sigue viendo hasta terminar de cobrar */ var OSDE_FIN = '2026-12-30', OSDE_FIN_FINANZAS = '2027-03-01', OSDE_FIN_ONLINE = '2027-01-01'; /* los que saca el paciente por la web: OSDE hasta el 31/12 */</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Evaluaciones cardiometabólicas — Sistema de Historia Clínica</title>
 
@@ -18,7 +18,11 @@
   <link rel="apple-touch-icon" href="/urcym-apple-touch-icon.png"/>
 
   <link href="https://fonts.googleapis.com/css2?family=Amiko:wght@400;600;700&family=Encode+Sans:wght@300;400;500;600;700&family=Encode+Sans+Condensed:wght@400;600&display=swap" rel="stylesheet"/>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Supabase: primero la copia propia (sistema/supabase.js, mismo sitio: no la bloquea ninguna red);
+       si no está subida, la de internet. Sin esta librería no se puede ni elegir el usuario. -->
+  <script src="supabase.js"></script>
+  <script>window.supabase || document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');</script>
+  <script>window.supabase || document.write('<script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"><\/script>');</script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
@@ -1709,7 +1713,22 @@ body.es-propia .fin-kpi:has(#fin-kpi-osde){display:none !important;}
         document.querySelectorAll('.user-btn').forEach(function(b){ b.classList.remove('active'); });
         var btn = document.getElementById('btn-' + u);
         if (btn) btn.classList.add('active');
+        // Si el sistema no termina de cargar (red que bloquea, conexión lenta), avisar en vez de quedar quieto
+        clearTimeout(window._avisoCargaT);
+        window._avisoCargaT = setTimeout(_avisoCarga, 6000);
       }
+      var _stubSel = selectUser;
+      function _avisoCarga(){
+          if (window._selectUserReady) return;
+          var d = document.getElementById('aviso-carga');
+          if (!d) { d = document.createElement('div'); d.id = 'aviso-carga'; d.style.cssText = 'margin-top:12px;padding:10px 12px;border-radius:10px;background:#fef3c7;border:1px solid #fcd34d;color:#78350f;font-size:12.5px;line-height:1.45;text-align:left';
+            var ref = document.getElementById('login_pwd_section'); if (ref && ref.parentNode) ref.parentNode.insertBefore(d, ref); }
+          d.innerHTML = '<b>El sistema todavía no terminó de cargar.</b><br>' + (window.supabase ? 'Esperá unos segundos más.' : 'Esta conexión no deja bajar una parte del sistema.')
+            + '<br>Probá: <b>Ctrl + Shift + R</b> para recargar, o conectate con los datos del celular.' + (window._errorCarga ? '<br><small style="opacity:.75">Detalle: ' + String(window._errorCarga).replace(/[<>&]/g, '').slice(0, 160) + '</small>' : '');
+      }
+      // Si el script principal no pudo arrancar, sus funciones quedan a medias: volver al aviso
+      window.addEventListener('load', function(){ setTimeout(function(){ if (!window._selectUserReady) { window.selectUser = _stubSel; _avisoCarga(); } }, 1500); });
+      window.addEventListener('error', function(e){ if (!window._selectUserReady && !window._errorCarga) window._errorCarga = (e && (e.message || (e.target && e.target.src))) || 'error'; }, true);
     </script>
     <div id="login_pwd_section" style="display:none;margin-top:6px">
       <div class="form-group">
